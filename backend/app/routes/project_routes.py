@@ -856,10 +856,12 @@ async def save_labels(
     if not annotator_user:
         raise HTTPException(status_code=404, detail="Annotator not found")
 
+    # Load the taxonomy once, not once per item (N+1)
+    taxonomy_nodes = await TaxonomyService.get_taxonomy_nodes(db, pid)
+
     # Save each item's labels as an immutable annotation
     for item_id, labels in payload.items():
         # Expand labels with ancestor paths
-        taxonomy_nodes = await TaxonomyService.get_taxonomy_nodes(db, pid)
         if taxonomy_nodes:
             labels = TaxonomyService.expand_labels(labels, taxonomy_nodes)
 
