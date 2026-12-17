@@ -41,11 +41,11 @@ from app.models import (
     Project,
     ProjectItemRef,
     ProjectMember,
-    TableUpload,
     User as UserModel,
 )
 from app.services.conflict import ConflictService
 from app.services.iam import IAMService
+from app.services.item_lifecycle import ItemLifecycle
 from app.services.taxonomy import TaxonomyService
 from app.services.workload import WorkloadService
 
@@ -170,16 +170,7 @@ async def _attach_project_to_items(
     for scoped_id in removed_ids:
         item = await db.get(Item, scoped_id)
         if item:
-            if item.filename:
-                file_path = media_path / item.filename
-                if file_path.exists():
-                    file_path.unlink()
-            if item.source_hash:
-                upload = await db.get(TableUpload, item.source_hash)
-                if upload:
-                    await db.delete(upload)
-            # Deleting the item cascades to ProjectItemRef
-            await db.delete(item)
+            await ItemLifecycle.purge(db, item)
 
     # Add new project-scoped items
     new_scoped = desired_scoped_ids - existing_refs
@@ -753,31 +744,8 @@ async def delete_project(
         item = await db.get(Item, item_id)
         if not item:
             continue
-        # Delete annotations for this item
-        annotations = (await db.exec(
-            select(Annotation).where(Annotation.item_id == item_id)
-        )).all()
-        for ann in annotations:
-            await db.delete(ann)
-        # Delete final decisions for this item
-        decisions = (await db.exec(
-            select(FinalDecision).where(FinalDecision.item_id == item_id)
-        )).all()
-        for dec in decisions:
-            await db.delete(dec)
-        # Delete file from disk
-        if item.filename:
-            media_path = get_settings().media_path / item.filename
-            if media_path.exists():
-                media_path.unlink()
-                deleted_files += 1
-        # Clean up TableUpload if this was a table source
-        if item.source_hash:
-            upload = await db.get(TableUpload, item.source_hash)
-            if upload:
-                await db.delete(upload)
-        # Deleting the item cascades to ProjectItemRef
-        await db.delete(item)
+        if await ItemLifecycle.purge(db, item):
+            deleted_files += 1
         deleted_items += 1
 
     # Delete batch assignments

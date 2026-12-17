@@ -17,13 +17,13 @@ from fastapi import (
     APIRouter, Depends, File, Form, HTTPException, UploadFile, status,
 )
 from pydantic import BaseModel
-from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.auth import User, get_current_user
 from app.config import get_settings
-from app.database import cache_delete, cache_key_item, get_session
-from app.models import Item, ProjectItemRef, TableUpload
+from app.database import get_session
+from app.models import Item, TableUpload
+from app.services.item_lifecycle import ItemLifecycle
 from app.services.application_settings import ApplicationSettingsService
 
 router = APIRouter(prefix="/api", tags=["upload"])
@@ -355,36 +355,13 @@ async def batch_delete_draft_items(
     """
     deleted_count = 0
     detached_count = 0
-    source_hashes_to_delete: set[str] = set()
 
     for item_id in req.item_ids:
-        item = await db.get(Item, item_id)
-        if not item:
-            continue
-
-        result = await db.exec(select(ProjectItemRef).where(ProjectItemRef.item_id == item_id))
-        if result.first():
-            # Reused by another launched project -> skip deletion, count as detached
+        status, _ref_count = await ItemLifecycle.purge_if_unreferenced(db, item_id)
+        if status == "deleted":
+            deleted_count += 1
+        elif status == "detached":
             detached_count += 1
-            continue
-
-        # Clean file from disk
-        if item.filename:
-            media_path = get_settings().media_path / item.filename
-            if media_path.exists():
-                media_path.unlink()
-
-        if item.source_hash:
-            source_hashes_to_delete.add(item.source_hash)
-
-        await db.delete(item)
-        await cache_delete(cache_key_item(item_id))
-        deleted_count += 1
-
-    for sh in source_hashes_to_delete:
-        upload = await db.get(TableUpload, sh)
-        if upload:
-            await db.delete(upload)
 
     await db.commit()
 
@@ -408,35 +385,17 @@ async def delete_draft_item(
     If the item is REUSED (has active session references), it simply unlinks it
     locally for the client without touching the file or global database registry.
     """
-    item = await db.get(Item, item_id)
-    if not item:
-        return {"status": "not_found"}
+    status, ref_count = await ItemLifecycle.purge_if_unreferenced(db, item_id)
 
-    result = await db.exec(select(ProjectItemRef).where(ProjectItemRef.item_id == item_id))
-    ref_count = len(result.all())
-
-    # If other projects use it, do NOT delete it.
-    if ref_count > 0:
+    if status == "deleted":
+        await db.commit()
+        return {"status": "deleted"}
+    if status == "detached":
         return {
             "status": "detached",
             "message": f"Item kept intact because it is active in {ref_count} other project(s).",
         }
-
-    # If NO other projects are using it, completely scrub it from disk/db/cache
-    if item.filename:
-        media_path = get_settings().media_path / item.filename
-        if media_path.exists():
-            media_path.unlink()
-
-    if item.source_hash:
-        upload = await db.get(TableUpload, item.source_hash)
-        if upload:
-            await db.delete(upload)
-
-    await db.delete(item)
-    await db.commit()
-    await cache_delete(cache_key_item(item_id))
-    return {"status": "deleted"}
+    return {"status": "not_found"}
 
 
 # ── Taxonomy / label parsing ──────────────────────────────────
