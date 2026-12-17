@@ -78,9 +78,6 @@ async def _write_batches(
 ) -> None:
     """Replace all batch assignments for a project."""
     # Delete old assignments
-    await db.exec(
-        select(BatchAssignment).where(BatchAssignment.project_id == project_id)
-    )
     old = (await db.exec(
         select(BatchAssignment).where(BatchAssignment.project_id == project_id)
     )).all()
