@@ -1288,7 +1288,7 @@ async def export_project_full(
 @router.post("/projects/import", status_code=201)
 async def import_project_full(
     file: UploadFile,
-    _admin: Annotated[User, Depends(require_admin)],
+    admin: Annotated[User, Depends(require_admin)],
     db: Annotated[AsyncSession, Depends(get_session)],
     name: str = Form(None),
 ):
@@ -1329,12 +1329,22 @@ async def import_project_full(
             await db.flush()
             username_map[username] = new_user.id
 
+    # ── Resolve project owner ──
+    # Prefer an explicit "owner" role from users.json; fall back to the
+    # importing admin. Never hardcode a user id (would dangle if absent).
+    owner_id = None
+    for u_data in users_data:
+        if u_data.get("role") == "owner":
+            owner_id = username_map.get(u_data["username"].lower())
+            if owner_id:
+                break
+
     # ── Create project ──
     project = Project(
         name=(name or project_data["name"]).strip(),
         mode=project_data.get("mode", "split"),
         k_verifiers=project_data.get("k_verifiers", 1),
-        owner_id=username_map.get(users_data[0]["username"], 1),
+        owner_id=owner_id if owner_id is not None else admin.id,
     )
     db.add(project)
     await db.flush()
