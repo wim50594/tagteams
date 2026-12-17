@@ -76,17 +76,19 @@ export default function WorkspacePage() {
   const fetchItemAndLabels = useCallback(
     async (itemId) => {
       try {
-        const [item, saved] = await Promise.all([
-          api.get(`/api/items/${itemId}`),
-          api.get(`/api/labels/${sessionId}/${annotator}`),
-        ]);
-        cacheRef.current.set(itemId, { item, labels: saved[itemId] ?? [] });
-        return { item, labels: saved[itemId] ?? [] };
+        // Labels for the whole annotator are pre-warmed in the init
+        // effect; fetch only the item itself here (avoids re-downloading
+        // the full label map on every cache miss).
+        const item = await api.get(`/api/items/${itemId}`);
+        const existing = cacheRef.current.get(itemId);
+        const labels = existing?.labels ?? [];
+        cacheRef.current.set(itemId, { item, labels });
+        return { item, labels };
       } catch {
         return null;
       }
     },
-    [sessionId, annotator],
+    [],
   );
 
   const preFetchBackground = useCallback(

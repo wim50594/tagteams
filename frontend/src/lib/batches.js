@@ -1,33 +1,10 @@
 /**
- * Batch assignment logic.
+ * Batch assignment summary for the workload UI.
  *
- * Round-robin: each item goes to exactly one annotator.
- * Verification: each item is reviewed by k annotators; load is distributed
- *   evenly using a greedy min-load assignment.
+ * The authoritative batch computation lives in the backend
+ * (WorkloadService.compute_batches); this only mirrors it for the
+ * pre-launch estimate.
  */
-export function buildBatches(itemIds, annotators, verifyMode, verifiersPerItem = 2) {
-  const a = annotators.length
-  if (a === 0) return {}
-
-  const batches = Object.fromEntries(annotators.map((ann) => [ann, []]))
-
-  if (!verifyMode) {
-    itemIds.forEach((id, i) => batches[annotators[i % a]].push(id))
-    return batches
-  }
-
-  const k = Math.min(verifiersPerItem, a)
-  const load = Object.fromEntries(annotators.map((ann) => [ann, 0]))
-
-  itemIds.forEach((id) => {
-    const chosen = [...annotators].sort((x, y) => load[x] - load[y]).slice(0, k)
-    chosen.forEach((ann) => { batches[ann].push(id); load[ann]++ })
-  })
-
-  return batches
-}
-
-/** Summary string shown in the UI. */
 export function batchSummary(itemCount, annotators, verifyMode, verifiersPerItem) {
   const a = annotators.length
   if (!a) return null

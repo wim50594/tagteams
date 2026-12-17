@@ -28,10 +28,15 @@ export default function DropZone({ onFiles, accept, label, icon, colorClass = 'i
         ? new Promise((res) => entry.file((f) => { files.push(f); res() }))
         : new Promise((res) => {
             const reader = entry.createReader()
-            reader.readEntries(async (entries) => {
-              await Promise.all(entries.map(traverse))
-              res()
-            })
+            // readEntries returns at most ~100 entries per call; keep
+            // reading until the directory is exhausted.
+            const readAll = () =>
+              reader.readEntries(async (entries) => {
+                if (!entries.length) { res(); return }
+                await Promise.all(entries.map(traverse))
+                readAll()
+              })
+            readAll()
           })
 
     Promise.all(Array.from(items).map((i) => traverse(i.webkitGetAsEntry()))).then(

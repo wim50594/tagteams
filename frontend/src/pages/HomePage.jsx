@@ -51,8 +51,12 @@ export default function HomePage() {
   const deleteProject = async (e, sid) => {
     e.stopPropagation()
     if (!confirm(t('home.deleteConfirm'))) return
-    await api.delete(`/api/sessions/${sid}`)
-    load()
+    try {
+      await api.delete(`/api/sessions/${sid}`)
+      load()
+    } catch (err) {
+      alert(err.message)
+    }
   }
 
   const handleImport = async () => {

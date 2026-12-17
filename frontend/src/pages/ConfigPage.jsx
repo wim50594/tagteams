@@ -1,4 +1,4 @@
-import { batchSummary, buildBatches } from '../lib/batches'
+import { batchSummary } from '../lib/batches'
 import { useEffect, useMemo, useState } from 'react'
 
 import DropZone from '../components/DropZone'
@@ -34,8 +34,6 @@ export default function ConfigPage() {
   // `uploadedFiles` remains the authoritative flat list of items for the backend.
   const [uploadedFiles, setUploadedFiles] = useState([])
   const [existingItems, setExistingItems] = useState([])  // loaded from server in edit mode {item_id, name, type, source_file}
-  const [detectedCols, setDetectedCols] = useState([])
-  const [selectedCols, setSelectedCols] = useState([])
   const [uploading, setUploading] = useState(false)
   const [lastSkipped, setLastSkipped] = useState([])
   const [lastDuplicates, setLastDuplicates] = useState([])
@@ -167,13 +165,6 @@ export default function ConfigPage() {
 
       setUploadedFiles((prev) => [...prev, ...toAdd])
 
-      // Merge detected columns (tables only).
-      if ((d.columns || []).length) {
-        const merged = Array.from(new Set([...detectedCols, ...d.columns]))
-        setDetectedCols(merged)
-        setSelectedCols((prev) => prev.length ? prev : merged)
-      }
-
       const serverDups = incoming.filter((f) => f.duplicate).map((f) => f.name)
       setLastDuplicates(Array.from(new Set([...serverDups, ...dupClient])))
       setLastSkipped(d.skipped || [])
@@ -206,14 +197,13 @@ export default function ConfigPage() {
     if (!confirm(`Remove all ${groupedFiles.length} uploaded file(s)?`)) return
     const snapshot = uploadedFiles
     setUploadedFiles([])
-    setDetectedCols([])
-    setSelectedCols([])
-    // Fire-and-forget; surface a single error if anything fails.
-    await api.post('/api/items/draft/batch-delete', { 
-        body: { item_ids: snapshot.map((f) => f.item_id) } 
+    try {
+      await api.post('/api/items/draft/batch-delete', {
+        body: { item_ids: snapshot.map((f) => f.item_id) },
       })
-    const failed = results.filter((r) => r.status === 'rejected').length
-    if (failed) alert(`${failed} file(s) could not be removed server-side.`)
+    } catch (e) {
+      alert(`Could not remove files server-side: ` + e.message)
+    }
   }
 
   const handleTaxUpload = async (files) => {
@@ -261,7 +251,6 @@ export default function ConfigPage() {
     setErrors({})
 
     setSaving(true)
-    const id = isEditing ? sessionId : crypto.randomUUID()
     const annUsernames = selectedAnnotators.map((u) => u.username)
     // Build annotators list with roles
     const annotatorsWithRoles = selectedAnnotators.map((u) => ({
@@ -269,19 +258,16 @@ export default function ConfigPage() {
       role: u.role || 'annotator',
     }))
     const finalItemIds = isEditing ? allItemIds : uploadedIds
-    const batches = buildBatches(finalItemIds, annUsernames, verifyMode, verifiersPerItem)
     const project = {
-      id,
+      // Only meaningful when editing: the backend uses it to decide
+      // update-vs-create. For new projects it generates the integer ID.
+      ...(isEditing ? { id: sessionId } : {}),
       name: projectName.trim(),
       annotators: annotatorsWithRoles,
       verification_mode: verifyMode,
       verifiers_per_item: verifyMode ? verifiersPerItem : 1,
       item_ids: finalItemIds,
-      batches,
       taxonomy,
-      display_columns: selectedCols,
-      item_stats: stats,
-      created_at: new Date().toISOString(),
     }
     try {
       const result = await api.post('/api/sessions/save-full', { body: project })
@@ -452,26 +438,6 @@ export default function ConfigPage() {
                   </li>
                 ))}
               </ul>
-            </div>
-          )}
-
-          {detectedCols.length > 0 && (
-            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2">
-              <p className="text-xs font-bold text-amber-800">📋 Table columns detected – select which to show during annotation:</p>
-              <div className="flex flex-wrap gap-2">
-                {detectedCols.map((c) => (
-                  <label key={c} className="flex items-center gap-1.5 bg-white border px-3 py-1.5 rounded-lg cursor-pointer text-xs font-medium hover:border-amber-400 transition">
-                    <input
-                      type="checkbox" checked={selectedCols.includes(c)}
-                      onChange={(e) => e.target.checked
-                        ? setSelectedCols([...selectedCols, c])
-                        : setSelectedCols(selectedCols.filter((x) => x !== c))}
-                      className="rounded"
-                    />
-                    {c}
-                  </label>
-                ))}
-              </div>
             </div>
           )}
 
