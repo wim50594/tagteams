@@ -1,8 +1,6 @@
 """
 Taxonomy service – hierarchical label management and cascading operations.
 """
-from __future__ import annotations
-
 
 from sqlmodel import select, delete
 from sqlmodel.ext.asyncio.session import AsyncSession

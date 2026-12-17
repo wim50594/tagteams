@@ -2,8 +2,6 @@
 Workload distribution service.
 Uses the BatchAssignment table for persistent, stable distribution.
 """
-from __future__ import annotations
-
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 

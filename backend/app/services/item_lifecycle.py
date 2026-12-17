@@ -4,8 +4,6 @@ Owns the invariant that destroying an item leaves nothing behind:
 no annotations, no final decisions, no file on disk, no TableUpload
 source row, no stale cache entry.
 """
-from __future__ import annotations
-
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 

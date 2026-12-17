@@ -4,14 +4,10 @@ Project management, annotation, progress tracking, conflict resolution, CSV expo
 This replaces the old session_routes.py with a Project-based architecture
 using immutable annotations (append-only log) and separate FinalDecision table.
 """
-from __future__ import annotations
-
 import csv
-import hashlib
 import io
 import json
 import math
-import shutil
 import zipfile
 from typing import Annotated, Any
 
@@ -35,7 +31,6 @@ from app.database import (
 )
 from app.models import (
     Annotation,
-    BatchAssignment,
     FinalDecision,
     Item,
     Project,
@@ -45,63 +40,20 @@ from app.models import (
 )
 from app.services.conflict import ConflictService
 from app.services.iam import IAMService
-from app.services.item_lifecycle import ItemLifecycle
+from app.services.project_service import (
+    ProjectService,
+    _attach_project_to_items,
+    _write_batches,
+)
 from app.services.taxonomy import TaxonomyService
 from app.services.workload import WorkloadService
 
 router = APIRouter(prefix="/api", tags=["projects"])
 
 
-def _sha256(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def _project_item_id(project_id: int, content_hash: str) -> str:
-    """Project-scoped item ID: hash of project_id + content hash."""
-    return _sha256(f"{project_id}||{content_hash}".encode())
-
-
 async def _read_batches(db: AsyncSession, project_id: int) -> dict[str, list[str]]:
     """Read batch assignments (delegates to WorkloadService)."""
     return await WorkloadService.read_batches(db, project_id)
-
-
-async def _write_batches(
-    db: AsyncSession,
-    project_id: int,
-    batches: dict[str, list[str]],
-) -> None:
-    """Replace all batch assignments for a project."""
-    # Delete old assignments
-    old = (await db.exec(
-        select(BatchAssignment).where(BatchAssignment.project_id == project_id)
-    )).all()
-    for row in old:
-        await db.delete(row)
-    await db.flush()
-    # Insert new assignments
-    for username, items in batches.items():
-        for item_id in items:
-            db.add(BatchAssignment(
-                project_id=project_id,
-                annotator_username=username,
-                item_id=item_id,
-            ))
-    await db.flush()
-
-
-# ── Helpers ───────────────────────────────────────────────────
-
-async def _item_meta(db: AsyncSession, item_id: str) -> tuple[str, str]:
-    """Return (name, type) for an item, with caching."""
-    cached = await cache_get(cache_key_item(item_id))
-    if cached:
-        return cached.get("name", "Unknown"), cached.get("type", "unknown")
-    item = await db.get(Item, item_id)
-    if not item:
-        return "Unknown", "unknown"
-    await cache_set(cache_key_item(item_id), {"name": item.name, "type": item.type})
-    return item.name, item.type
 
 
 async def _resolve_project_id(db: AsyncSession, raw_id: str) -> int | None:
@@ -124,96 +76,16 @@ async def _resolve_project_id(db: AsyncSession, raw_id: str) -> int | None:
     return None
 
 
-async def _attach_project_to_items(
-    db: AsyncSession, project_id: int, item_ids: list[str]
-) -> None:
-    """Attach items to a project with project-scoped item IDs.
-
-    Each draft item (content-hash ID) is copied into a project-scoped item
-    (hash of project_id + content_hash). Files are copied, not shared.
-    Project-scoped items that are removed get their files deleted.
-    """
-    media_path = get_settings().media_path
-
-    # Get existing project-scoped refs
-    result = await db.exec(
-        select(ProjectItemRef).where(ProjectItemRef.project_id == project_id)
-    )
-    existing_refs = {r.item_id for r in result.all()}
-
-    # Compute desired project-scoped IDs
-    desired_scoped_ids: set[str] = set()
-    scoped_map: dict[str, str] = {}  # draft_id -> scoped_id
-    for draft_id in item_ids:
-        # If already a project-scoped ID (e.g., from editing), keep as-is
-        existing_check = await db.exec(
-            select(ProjectItemRef).where(
-                ProjectItemRef.project_id == project_id,
-                ProjectItemRef.item_id == draft_id,
-            )
-        )
-        if existing_check.first():
-            desired_scoped_ids.add(draft_id)
-            continue
-        scoped_id = _project_item_id(project_id, draft_id)
-        desired_scoped_ids.add(scoped_id)
-        scoped_map[draft_id] = scoped_id
-
-    # Remove project-scoped items no longer needed
-    removed_ids = existing_refs - desired_scoped_ids
-    for scoped_id in removed_ids:
-        item = await db.get(Item, scoped_id)
-        if item:
-            await ItemLifecycle.purge(db, item)
-
-    # Add new project-scoped items
-    new_scoped = desired_scoped_ids - existing_refs
-    for draft_id, scoped_id in scoped_map.items():
-        if scoped_id not in new_scoped:
-            continue
-        # Already exists? (from a previous edit)
-        if await db.get(Item, scoped_id):
-            db.add(ProjectItemRef(item_id=scoped_id, project_id=project_id))
-            continue
-
-        draft_item = await db.get(Item, draft_id)
-        if not draft_item:
-            continue
-
-        # Copy file if this is a binary item
-        new_filename = None
-        if draft_item.filename and draft_item.ext:
-            new_filename = f"{scoped_id}{draft_item.ext}"
-            src = media_path / draft_item.filename
-            dst = media_path / new_filename
-            if src.exists():
-                shutil.copy2(src, dst)
-
-        scoped_item = Item(
-            id=scoped_id,
-            name=draft_item.name,
-            type=draft_item.type,
-            ext=draft_item.ext,
-            filename=new_filename,
-            content=draft_item.content,
-            content_hash=scoped_id,
-            size=draft_item.size,
-            data=draft_item.data,
-            source_file=draft_item.source_file,
-            source_hash=draft_item.source_hash,
-        )
-        db.add(scoped_item)
-
-        db.add(ProjectItemRef(item_id=scoped_id, project_id=project_id))
-
-        # Delete draft item and its file — no longer needed
-        if draft_item.filename:
-            draft_path = media_path / draft_item.filename
-            if draft_path.exists():
-                draft_path.unlink()
-        await db.delete(draft_item)
-
-    await db.flush()
+async def _item_meta(db: AsyncSession, item_id: str) -> tuple[str, str]:
+    """Return (name, type) for an item, with caching."""
+    cached = await cache_get(cache_key_item(item_id))
+    if cached:
+        return cached.get("name", "Unknown"), cached.get("type", "unknown")
+    item = await db.get(Item, item_id)
+    if not item:
+        return "Unknown", "unknown"
+    await cache_set(cache_key_item(item_id), {"name": item.name, "type": item.type})
+    return item.name, item.type
 
 
 # ── Project CRUD ──────────────────────────────────────────────
@@ -328,16 +200,9 @@ async def list_projects(
     output = []
     for p in projects:
         # Get member count and annotator usernames
-        member_result = await db.exec(
-            select(ProjectMember).where(ProjectMember.project_id == p.id)
-        )
-        members = member_result.all()
-        user_map: dict[int, UserModel] = {}
-        if members:
-            user_ids = [m.user_id for m in members]
-            users_result = await db.exec(select(UserModel).where(col_in(UserModel.id, user_ids)))
-            for u in users_result.all():
-                user_map[u.id] = u
+        member_pairs = await ProjectService.members_with_users(db, p.id)
+        members = [m for m, _u in member_pairs]
+        user_map: dict[int, UserModel] = {_u.id: _u for _m, _u in member_pairs}
 
         annotators = [user_map[m.user_id].username for m in members if m.user_id in user_map]
 
@@ -346,10 +211,7 @@ async def list_projects(
         current_user_role = member_match.role if member_match else None
 
         # Get item count
-        refs_result = await db.exec(
-            select(ProjectItemRef).where(ProjectItemRef.project_id == p.id)
-        )
-        item_ids = [r.item_id for r in refs_result.all()]
+        item_ids = await ProjectService.item_ids(db, p.id)
 
         # Read batches from the batch_assignments table
         batches = await _read_batches(db, p.id)
@@ -413,16 +275,9 @@ async def get_project(
         raise HTTPException(status_code=403, detail="Not a member of this project")
 
     # Get members
-    member_result = await db.exec(
-        select(ProjectMember).where(ProjectMember.project_id == project.id)
-    )
-    members = member_result.all()
-    user_map: dict[int, UserModel] = {}
-    if members:
-        user_ids = [m.user_id for m in members]
-        users_result = await db.exec(select(UserModel).where(col_in(UserModel.id, user_ids)))
-        for u in users_result.all():
-            user_map[u.id] = u
+    member_pairs = await ProjectService.members_with_users(db, project.id)
+    members = [m for m, _u in member_pairs]
+    user_map: dict[int, UserModel] = {_u.id: _u for _m, _u in member_pairs}
 
     annotators = [user_map[m.user_id].username for m in members if m.user_id in user_map]
     members_with_roles = [{"username": user_map[m.user_id].username, "role": m.role}
@@ -433,10 +288,7 @@ async def get_project(
     current_user_role = member_match.role if member_match else None
 
     # Get item IDs
-    refs_result = await db.exec(
-        select(ProjectItemRef).where(ProjectItemRef.project_id == project.id)
-    )
-    item_ids = [r.item_id for r in refs_result.all()]
+    item_ids = await ProjectService.item_ids(db, project.id)
 
     # Get taxonomy
     taxonomy = await TaxonomyService.get_taxonomy_flat(db, project.id)
@@ -494,206 +346,7 @@ async def update_project(
             status_code=403, detail="Only admins, owner, and maintainers can edit"
         )
 
-    # Update basic fields
-    if "name" in payload:
-        project.name = payload["name"].strip() or project.name
-
-    if "verification_mode" in payload:
-        project.mode = "verification" if payload["verification_mode"] else "split"
-        project.k_verifiers = payload.get("verifiers_per_item", 1) if project.mode == "verification" else 1
-
-    # Update items
-    if "item_ids" in payload:
-        await _attach_project_to_items(db, project.id, payload["item_ids"])
-
-    # Update owner (via owner_id or owner_username)
-    new_owner_id: int | None = None
-    if "owner_id" in payload and payload["owner_id"] != project.owner_id:
-        new_owner_id = payload["owner_id"]
-    elif "owner_username" in payload:
-        owner_result = await db.exec(
-            select(UserModel).where(UserModel.username == payload["owner_username"].lower())
-        )
-        owner_user = owner_result.first()
-        if owner_user and owner_user.id != project.owner_id:
-            new_owner_id = owner_user.id
-
-    # Update members with roles (may also handle owner transfer)
-    desired: dict[str, str] = {}
-    if "annotators" in payload:
-        raw = payload["annotators"]
-        if raw and isinstance(raw[0], dict):
-            for entry in raw:
-                desired[entry["username"].lower()] = entry.get("role", "annotator")
-                # Detect owner from role in annotators list
-                if entry.get("role") == "owner":
-                    owner_user_result = await db.exec(
-                        select(UserModel).where(UserModel.username == entry["username"].lower())
-                    )
-                    ou = owner_user_result.first()
-                    if ou and ou.id != project.owner_id:
-                        new_owner_id = ou.id
-        else:
-            for u in raw:
-                desired[u.lower()] = "annotator"
-
-        # Get existing members
-        existing_result = await db.exec(
-            select(ProjectMember, UserModel)
-            .join(UserModel)
-            .where(ProjectMember.project_id == project.id)
-        )
-        existing: dict[str, ProjectMember] = {
-            row[1].username.lower(): row[0] for row in existing_result.all()
-        }
-
-        # Remove members not in desired list (keep owner — they're handled separately)
-        for username, member in existing.items():
-            if member.role == "owner":
-                continue
-            if username not in desired:
-                await db.delete(member)
-
-        # Add or update members
-        for username_lower, role in desired.items():
-            if role == "owner":
-                continue  # owner handled via new_owner_id below
-            if username_lower in existing:
-                member = existing[username_lower]
-                if member.role == "owner":
-                    continue  # existing owner, handled below
-                if member.role != role:
-                    member.role = role
-                    db.add(member)
-            else:
-                user_result = await db.exec(
-                    select(UserModel).where(UserModel.username == username_lower)
-                )
-                user = user_result.first()
-                if user:
-                    db.add(ProjectMember(project_id=project.id, user_id=user.id, role=role))
-
-    # Execute owner transfer
-    if new_owner_id is not None:
-        # Demote old owner
-        old_owner_result = await db.exec(
-            select(ProjectMember).where(
-                ProjectMember.project_id == project.id,
-                ProjectMember.user_id == project.owner_id,
-            )
-        )
-        old_owner = old_owner_result.first()
-        if old_owner:
-            # Check if old owner has a desired role from annotators
-            old_owner_user_result = await db.exec(
-                select(UserModel).where(UserModel.id == project.owner_id)
-            )
-            old_owner_user = old_owner_user_result.first()
-            if old_owner_user:
-                desired_role = desired.get(old_owner_user.username.lower(), "maintainer")
-                if desired_role == "owner":
-                    desired_role = "maintainer"  # can't stay owner
-                old_owner.role = desired_role
-            else:
-                old_owner.role = "maintainer"
-            db.add(old_owner)
-
-        # Promote new owner
-        new_owner_member_result = await db.exec(
-            select(ProjectMember).where(
-                ProjectMember.project_id == project.id,
-                ProjectMember.user_id == new_owner_id,
-            )
-        )
-        new_owner_member = new_owner_member_result.first()
-        if new_owner_member:
-            new_owner_member.role = "owner"
-            db.add(new_owner_member)
-        else:
-            # The new owner is not (yet) a project member. Without a
-            # membership row they would have no role at all and lose all
-            # manage rights — create one so ownership stays consistent.
-            db.add(
-                ProjectMember(
-                    project_id=project.id,
-                    user_id=new_owner_id,
-                    role="owner",
-                )
-            )
-
-        project.owner_id = new_owner_id
-
-    # Update taxonomy — with cascading label removal
-    if "taxonomy" in payload:
-        # Capture old full_paths before replacing
-        old_nodes = await TaxonomyService.get_taxonomy_flat(db, project.id)
-        old_paths = {n["full_path"] for n in old_nodes}
-
-        await TaxonomyService.import_taxonomy(db, project.id, payload["taxonomy"])
-
-        # Find removed paths and clean up annotations
-        new_nodes = await TaxonomyService.get_taxonomy_flat(db, project.id)
-        new_paths = {n["full_path"] for n in new_nodes}
-        removed_paths = old_paths - new_paths
-
-        if removed_paths:
-            annotations_result = await db.exec(
-                select(Annotation).where(Annotation.project_id == project.id)
-            )
-            for ann in annotations_result.all():
-                old_labels = set(ann.labels)
-                new_labels = [label for label in ann.labels if label not in removed_paths]
-                if len(new_labels) != len(old_labels):
-                    ann_copy = Annotation(
-                        project_id=ann.project_id,
-                        item_id=ann.item_id,
-                        annotator_id=ann.annotator_id,
-                        labels=new_labels,
-                        version=ann.version + 1,
-                    )
-                    db.add(ann_copy)
-
-            # Also clean up final decisions
-            decisions_result = await db.exec(
-                select(FinalDecision).where(FinalDecision.project_id == project.id)
-            )
-            for fd in decisions_result.all():
-                old_labels = set(fd.resolved_labels)
-                new_labels = [label for label in fd.resolved_labels if label not in removed_paths]
-                if len(new_labels) != len(old_labels):
-                    fd.resolved_labels = new_labels
-                    db.add(fd)
-
-    # Recompute batches if members, items, or mode changed
-    members_changed = "annotators" in payload
-    items_changed = "item_ids" in payload
-    mode_changed = "verification_mode" in payload
-    if members_changed or items_changed or mode_changed:
-        # Get current members
-        member_result = await db.exec(
-            select(ProjectMember, UserModel)
-            .join(UserModel)
-            .where(ProjectMember.project_id == project.id)
-        )
-        current_members: dict[str, str] = {}
-        for row in member_result.all():
-            current_members[row[1].username] = row[0].role
-        member_usernames = list(current_members.keys())
-
-        # Get current items
-        refs_result = await db.exec(
-            select(ProjectItemRef).where(ProjectItemRef.project_id == project.id)
-        )
-        current_item_ids = [r.item_id for r in refs_result.all()]
-
-        # Full recompute: stable deterministic distribution for all members
-        batches = WorkloadService.compute_batches(
-            current_item_ids, member_usernames, project.mode, project.k_verifiers
-        )
-        await _write_batches(db, project.id, batches)
-
-    db.add(project)
-    await db.commit()
+    await ProjectService.apply_update(db, project, payload)
     await db.refresh(project)
 
     await cache_delete(
@@ -720,35 +373,7 @@ async def delete_project(
             status_code=403, detail="Only admins, owner, and maintainers can delete"
         )
 
-    # Collect item IDs before detaching
-    refs_result = await db.exec(
-        select(ProjectItemRef).where(ProjectItemRef.project_id == project_id)
-    )
-    refs = refs_result.all()
-    item_ids = [r.item_id for r in refs]
-
-    # Delete items and their files (files are not shared between projects)
-    deleted_files = 0
-    deleted_items = 0
-    for item_id in item_ids:
-        item = await db.get(Item, item_id)
-        if not item:
-            continue
-        if await ItemLifecycle.purge(db, item):
-            deleted_files += 1
-        deleted_items += 1
-
-    # Delete batch assignments
-    assignments = (await db.exec(
-        select(BatchAssignment).where(BatchAssignment.project_id == project_id)
-    )).all()
-    for row in assignments:
-        await db.delete(row)
-    await db.flush()
-
-    # Delete project (cascades to members, annotations, taxonomy, final_decisions)
-    await db.delete(project)
-    await db.commit()
+    deleted_items, deleted_files = await ProjectService.delete(db, project)
 
     await cache_delete(
         cache_key_project(project_id),
@@ -880,19 +505,14 @@ async def get_progress(
         raise HTTPException(status_code=404, detail="Project not found")
 
     # Get members
-    member_result = await db.exec(
-        select(ProjectMember).where(ProjectMember.project_id == project_id)
-    )
-    members = member_result.all()
+    member_pairs = await ProjectService.members_with_users(db, project_id)
 
     user_map: dict[int, str] = {}
     display_names: dict[int, str] = {}
-    if members:
-        user_ids = [m.user_id for m in members]
-        users_result = await db.exec(select(UserModel).where(col_in(UserModel.id, user_ids)))
-        for u in users_result.all():
-            user_map[u.id] = u.username
-            display_names[u.id] = u.display_name
+    for m, u in member_pairs:
+        user_map[u.id] = u.username
+        display_names[u.id] = u.display_name
+    members = [m for m, _u in member_pairs]
 
     # Use stored batches for progress calculation
     batches = await _read_batches(db, project_id)
@@ -1014,22 +634,12 @@ async def export_project(
         raise HTTPException(status_code=403, detail="Not authorized")
 
     # Get members
-    member_result = await db.exec(
-        select(ProjectMember).where(ProjectMember.project_id == project_id)
-    )
-    members = member_result.all()
-    user_map: dict[int, UserModel] = {}
-    if members:
-        user_ids = [m.user_id for m in members]
-        users_result = await db.exec(select(UserModel).where(col_in(UserModel.id, user_ids)))
-        for u in users_result.all():
-            user_map[u.id] = u
+    member_pairs = await ProjectService.members_with_users(db, project_id)
+    members = [m for m, _u in member_pairs]
+    user_map: dict[int, UserModel] = {_u.id: _u for _m, _u in member_pairs}
 
     # Get item IDs
-    refs_result = await db.exec(
-        select(ProjectItemRef).where(ProjectItemRef.project_id == project_id)
-    )
-    item_ids = [r.item_id for r in refs_result.all()]
+    item_ids = await ProjectService.item_ids(db, project_id)
 
     # Get all latest annotations per annotator
     annotator_labels: dict[str, dict[str, list[str]]] = {}
@@ -1138,31 +748,23 @@ async def export_project_full(
         zf.writestr("project.json", json.dumps(project_data, indent=2))
 
         # ── Users (project members) ──
-        member_result = await db.exec(
-            select(ProjectMember).where(ProjectMember.project_id == project_id)
-        )
-        members = member_result.all()
-        user_ids = [m.user_id for m in members]
-        user_roles: dict[int, str] = {m.user_id: m.role for m in members}
-        users_data = []
-        if user_ids:
-            users_result = await db.exec(select(UserModel).where(col_in(UserModel.id, user_ids)))
-            for u in users_result.all():
-                users_data.append({
-                    "username": u.username,
-                    "display_name": u.display_name,
-                    "language": u.language,
-                    "hashed_password": u.hashed_password,
-                    "is_admin": u.is_admin,
-                    "role": user_roles.get(u.id, "annotator"),
-                })
+        member_pairs = await ProjectService.members_with_users(db, project_id)
+        user_roles: dict[int, str] = {m.user_id: m.role for m, _u in member_pairs}
+        users_data = [
+            {
+                "username": u.username,
+                "display_name": u.display_name,
+                "language": u.language,
+                "hashed_password": u.hashed_password,
+                "is_admin": u.is_admin,
+                "role": user_roles.get(u.id, "annotator"),
+            }
+            for _m, u in member_pairs
+        ]
         zf.writestr("users.json", json.dumps(users_data, indent=2))
 
         # ── Items metadata ──
-        refs_result = await db.exec(
-            select(ProjectItemRef).where(ProjectItemRef.project_id == project_id)
-        )
-        item_ids = [r.item_id for r in refs_result.all()]
+        item_ids = await ProjectService.item_ids(db, project_id)
         items_data: dict[str, dict] = {}
         if item_ids:
             items_result = await db.exec(select(Item).where(col_in(Item.id, item_ids)))

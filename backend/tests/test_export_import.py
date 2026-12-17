@@ -1,6 +1,4 @@
 """Integration tests for project export/import roundtrip."""
-from __future__ import annotations
-
 import io
 import json
 import zipfile

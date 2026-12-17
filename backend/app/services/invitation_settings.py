@@ -1,6 +1,4 @@
 """Persistent, administrator-controlled invitation settings."""
-from __future__ import annotations
-
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models import SystemSetting, utcnow

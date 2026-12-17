@@ -2,8 +2,6 @@
 Tests for workload distribution — compute_batches and redistribution.
 Run with:  uv run pytest tests/ -v
 """
-from __future__ import annotations
-
 import pytest
 from app.services.workload import WorkloadService
 

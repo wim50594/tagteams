@@ -9,8 +9,6 @@ Usage::
 
     select(User).where(col_in(User.id, user_ids))
 """
-from __future__ import annotations
-
 from collections.abc import Iterable
 from typing import Any
 

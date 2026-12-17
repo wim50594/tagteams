@@ -2,8 +2,6 @@
 Identity & Access Management service.
 Handles registration, invitations, and profile management.
 """
-from __future__ import annotations
-
 import secrets
 from datetime import datetime, timedelta
 

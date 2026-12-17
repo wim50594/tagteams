@@ -1,8 +1,6 @@
 """
 Conflict resolution service – immutable annotation management.
 """
-from __future__ import annotations
-
 
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession

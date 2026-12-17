@@ -1,8 +1,6 @@
 """
 File upload and label parsing routes.
 """
-from __future__ import annotations
-
 import hashlib
 import io
 import json
