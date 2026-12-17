@@ -4,7 +4,7 @@ SQLModel table definitions.
 Core entities:
   User, Project, ProjectMember, Invitation, AccountInvitation, SystemSetting,
   TaxonomyNode, Annotation, FinalDecision,
-  Item, ItemRef, TableUpload
+  Item, ProjectItemRef, TableUpload, BatchAssignment
 
 All primary keys are autoincrement integers.  Username is indexed and unique.
 """
@@ -89,19 +89,6 @@ class Project(SQLModel, table=True):
     item_refs: list["ProjectItemRef"] = Relationship(
         back_populates="project", sa_relationship_kwargs={"cascade": "all, delete-orphan"}
     )
-
-    def to_payload(self) -> dict:
-        """Legacy-shaped session dict for frontend compatibility."""
-        return {
-            "id": str(self.id),
-            "name": self.name,
-            "created_at": self.created_at.isoformat() + "Z" if self.created_at else "",
-            "mode": self.mode,
-            "k_verifiers": self.k_verifiers,
-            "verification_mode": self.mode == "verification",
-            "verifiers_per_item": self.k_verifiers,
-            "owner_id": self.owner_id,
-        }
 
 
 # ── ProjectMember (RBAC) ──────────────────────────────────────
@@ -275,10 +262,6 @@ class BatchAssignment(SQLModel, table=True):
     project_id: int = Field(foreign_key="projects.id", nullable=False, index=True)
     annotator_username: str = Field(max_length=40, nullable=False)
     item_id: str = Field(max_length=128, nullable=False)
-
-
-# Keep the old table name for backward compat alias
-ItemRef = ProjectItemRef
 
 
 class TableUpload(SQLModel, table=True):

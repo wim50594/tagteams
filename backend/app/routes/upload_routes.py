@@ -64,7 +64,7 @@ TABLE_EXTENSIONS = {".csv", ".tsv", ".xlsx", ".xls"}
 DOCUMENT_EXTENSIONS = {".doc", ".docx", ".ppt", ".pptx", ".odt", ".odp"}
 
 
-def classify(filename: str, _content: bytes) -> tuple[str, FileCategory]:
+def classify(filename: str) -> tuple[str, FileCategory]:
     """Classify by filename extension only. Unknown extensions → TEXT."""
     ext = os.path.splitext(filename)[1].lower()
     if ext in IMAGE_EXTENSIONS:
@@ -290,10 +290,7 @@ async def upload_universal(
             skipped.append({"name": base_name, "reason": "empty file"})
             continue
 
-        ext, category = classify(base_name, content)
-        if category is None:
-            skipped.append({"name": base_name, "reason": f"unsupported file type '{ext or '?'}'"})
-            continue
+        ext, category = classify(base_name)
 
         try:
             if category is FileCategory.IMAGE:

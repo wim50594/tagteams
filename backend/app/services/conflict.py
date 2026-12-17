@@ -82,32 +82,6 @@ class ConflictService:
         return label_map
 
     @staticmethod
-    async def get_all_annotations_for_item(
-        db: AsyncSession,
-        project_id: int,
-        item_id: str,
-    ) -> dict[int, list[str]]:
-        """Get the latest annotation for each annotator for a specific item.
-
-        Returns {annotator_id: [labels]}.
-        """
-        result = await db.exec(
-            select(Annotation)
-            .where(
-                Annotation.project_id == project_id,
-                Annotation.item_id == item_id,
-            )
-            .order_by(Annotation.annotator_id, Annotation.version.desc())
-        )
-        all_rows = result.all()
-
-        label_map: dict[int, list[str]] = {}
-        for row in all_rows:
-            if row.annotator_id not in label_map:
-                label_map[row.annotator_id] = row.labels
-        return label_map
-
-    @staticmethod
     async def resolve_conflict(
         db: AsyncSession,
         project_id: int,
@@ -145,21 +119,6 @@ class ConflictService:
             await db.commit()
             await db.refresh(decision)
             return decision
-
-    @staticmethod
-    async def get_final_decision(
-        db: AsyncSession,
-        project_id: int,
-        item_id: str,
-    ) -> FinalDecision | None:
-        """Get the final decision for an item."""
-        result = await db.exec(
-            select(FinalDecision).where(
-                FinalDecision.project_id == project_id,
-                FinalDecision.item_id == item_id,
-            )
-        )
-        return result.first()
 
     @staticmethod
     async def get_all_final_decisions(

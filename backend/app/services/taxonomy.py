@@ -7,7 +7,7 @@ from __future__ import annotations
 from sqlmodel import select, delete
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.models import Annotation, TaxonomyNode
+from app.models import TaxonomyNode
 
 
 class TaxonomyService:
@@ -127,52 +127,3 @@ class TaxonomyService:
             .order_by(TaxonomyNode.level, TaxonomyNode.full_path)
         )
         return list(result.all())
-
-    @staticmethod
-    async def remove_node_cascade(
-        db: AsyncSession, node_id: int
-    ) -> int:
-        """Remove a taxonomy node and all its descendants. Cascade-unlabels items.
-
-        Returns the number of annotations affected.
-        """
-        # Collect all descendant node full_paths
-        node = await db.get(TaxonomyNode, node_id)
-        if not node:
-            return 0
-
-        # Get the entire taxonomy for this project
-        all_nodes = await TaxonomyService.get_taxonomy_nodes(db, node.project_id)
-
-        affected_paths: set[str] = set()
-        for n in all_nodes:
-            if n.full_path == node.full_path or n.full_path.startswith(node.full_path + " > "):
-                affected_paths.add(n.full_path)
-
-        if not affected_paths:
-            return 0
-
-        # Delete taxonomy nodes
-        affected_ids = [n.id for n in all_nodes if n.full_path in affected_paths]
-        for nid in affected_ids:
-            node_obj = await db.get(TaxonomyNode, nid)
-            if node_obj:
-                await db.delete(node_obj)
-
-        # Cascade: remove these labels from all annotations in this project
-        annotations_result = await db.exec(
-            select(Annotation).where(Annotation.project_id == node.project_id)
-        )
-        annotations = annotations_result.all()
-
-        count = 0
-        for ann in annotations:
-            old_labels = set(ann.labels)
-            new_labels = [label for label in ann.labels if label not in affected_paths]
-            if len(new_labels) != len(old_labels):
-                ann.labels = new_labels
-                db.add(ann)
-                count += 1
-
-        await db.commit()
-        return count
