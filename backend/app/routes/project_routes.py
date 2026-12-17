@@ -752,6 +752,18 @@ async def delete_project(
         item = await db.get(Item, item_id)
         if not item:
             continue
+        # Delete annotations for this item
+        annotations = (await db.exec(
+            select(Annotation).where(Annotation.item_id == item_id)
+        )).all()
+        for ann in annotations:
+            await db.delete(ann)
+        # Delete final decisions for this item
+        decisions = (await db.exec(
+            select(FinalDecision).where(FinalDecision.item_id == item_id)
+        )).all()
+        for dec in decisions:
+            await db.delete(dec)
         # Delete file from disk
         if item.filename:
             media_path = get_settings().media_path / item.filename
