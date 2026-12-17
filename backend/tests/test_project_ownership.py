@@ -96,3 +96,29 @@ async def test_owner_transfer_to_existing_member_promotes_them(db):
         )
     )).first()
     assert role.role == "owner"
+
+
+@pytest.mark.asyncio
+async def test_delete_user_with_owned_project_is_rejected(db):
+    """Deleting a user who still owns a project must be rejected so the
+    project doesn't end up with a dangling owner_id."""
+    from fastapi import HTTPException
+    from app.routes.auth_routes import delete_user
+
+    owner = User(username="owner", display_name="O", hashed_password=hash_password("x"))
+    db.add(owner)
+    await db.commit()
+    await db.refresh(owner)
+    await _project_with_owner(db, owner)
+
+    admin = User(username="admin", display_name="A", hashed_password=hash_password("x"), is_admin=True)
+    db.add(admin)
+    await db.commit()
+    await db.refresh(admin)
+
+    with pytest.raises(HTTPException) as exc:
+        await delete_user("owner", admin, db)
+    assert exc.value.status_code == 409
+
+    # Still present
+    assert (await db.exec(select(User).where(User.username == "owner"))).first() is not None

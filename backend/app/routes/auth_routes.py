@@ -603,6 +603,22 @@ async def delete_user(
     result = await session.exec(select(User).where(User.username == username))
     user = result.first()
     if user:
+        # Deleting a user cascades their memberships, annotations and
+        # decisions, but NOT their owned projects — that would leave the
+        # projects with a dangling owner_id. Refuse instead; ownership
+        # must be transferred first.
+        owned = (await session.exec(
+            select(Project).where(Project.owner_id == user.id)
+        )).first()
+        if owned:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "User still owns project "
+                    f"'{owned.name}' (id {owned.id}). "
+                    "Transfer project ownership before deleting this user."
+                ),
+            )
         await session.delete(user)
         await session.commit()
     return {"status": "deleted"}
