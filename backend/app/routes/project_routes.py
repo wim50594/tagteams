@@ -1442,6 +1442,14 @@ async def import_project_full(
 
     return {"status": "ok", "id": str(project.id), "name": project.name}
 
+def _parse_session_id(session_id: str) -> int:
+    """Parse a legacy session id into a project id; 404 for anything else."""
+    try:
+        return int(session_id)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=404, detail="Project not found")
+
+
 @router.post("/sessions/save-full")
 async def save_session_compat(
     payload: dict[str, Any],
@@ -1497,13 +1505,8 @@ async def get_session_compat(
     db: Annotated[AsyncSession, Depends(get_session)],
 ):
     """Backward-compatible session getter."""
-    try:
-        project_id = int(session_id)
-    except (ValueError, TypeError):
-        raise HTTPException(status_code=404, detail="Project not found")
-
     return await get_project(
-        project_id=project_id,
+        project_id=_parse_session_id(session_id),
         current_user=current_user,
         db=db,
     )
@@ -1516,13 +1519,8 @@ async def delete_session_compat(
     db: Annotated[AsyncSession, Depends(get_session)],
 ):
     """Backward-compatible session deletion."""
-    try:
-        project_id = int(session_id)
-    except (ValueError, TypeError):
-        raise HTTPException(status_code=404, detail="Project not found")
-
     return await delete_project(
-        project_id=project_id,
+        project_id=_parse_session_id(session_id),
         current_user=current_user,
         db=db,
     )
@@ -1535,13 +1533,8 @@ async def get_session_progress_compat(
     db: Annotated[AsyncSession, Depends(get_session)],
 ):
     """Backward-compatible progress."""
-    try:
-        project_id = int(session_id)
-    except (ValueError, TypeError):
-        raise HTTPException(status_code=404, detail="Project not found")
-
     return await get_progress(
-        project_id=project_id,
+        project_id=_parse_session_id(session_id),
         current_user=current_user,
         db=db,
     )
@@ -1554,13 +1547,8 @@ async def get_session_conflicts_compat(
     db: Annotated[AsyncSession, Depends(get_session)],
 ):
     """Backward-compatible conflicts."""
-    try:
-        project_id = int(session_id)
-    except (ValueError, TypeError):
-        raise HTTPException(status_code=404, detail="Project not found")
-
     return await get_conflicts(
-        project_id=project_id,
+        project_id=_parse_session_id(session_id),
         current_user=current_user,
         db=db,
     )
@@ -1574,13 +1562,8 @@ async def resolve_session_conflict_compat(
     db: Annotated[AsyncSession, Depends(get_session)],
 ):
     """Backward-compatible conflict resolution."""
-    try:
-        project_id = int(session_id)
-    except (ValueError, TypeError):
-        raise HTTPException(status_code=404, detail="Project not found")
-
     return await resolve_conflict(
-        project_id=project_id,
+        project_id=_parse_session_id(session_id),
         payload=payload,
         current_user=current_user,
         db=db,
@@ -1595,13 +1578,8 @@ async def export_session_compat(
     mode: str = Query("raw"),
 ):
     """Backward-compatible export."""
-    try:
-        project_id = int(session_id)
-    except (ValueError, TypeError):
-        raise HTTPException(status_code=404, detail="Project not found")
-
     return await export_project(
-        project_id=project_id,
+        project_id=_parse_session_id(session_id),
         current_user=current_user,
         db=db,
         mode=mode,
