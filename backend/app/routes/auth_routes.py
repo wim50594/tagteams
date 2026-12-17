@@ -99,6 +99,18 @@ class UpdateUserRoleRequest(BaseModel):
     role: str = Field(..., pattern="^(admin|user)$")
 
 
+# ── Response shaping ───────────────────────────────────────────
+
+def _user_payload(user: User) -> dict:
+    """The canonical public user shape returned by every endpoint."""
+    return {
+        "username": user.username,
+        "display_name": user.display_name,
+        "role": "admin" if user.is_admin else "user",
+        "language": user.language,
+    }
+
+
 # ── Login / Refresh / Logout ──────────────────────────────────
 
 @router.post("/login", response_model=Token)
@@ -124,12 +136,7 @@ async def login(
     return {
         "access_token": access_token,
         "token_type": "bearer",
-        "user": {
-            "username": user.username,
-            "display_name": user.display_name,
-            "role": "admin" if user.is_admin else "user",
-            "language": user.language,
-        },
+        "user": _user_payload(user),
     }
 
 
@@ -164,12 +171,7 @@ async def refresh(
     return {
         "access_token": access_token,
         "token_type": "bearer",
-        "user": {
-            "username": user.username,
-            "display_name": user.display_name,
-            "role": "admin" if user.is_admin else "user",
-            "language": user.language,
-        },
+        "user": _user_payload(user),
     }
 
 
@@ -221,12 +223,7 @@ async def register(
     return {
         "access_token": access_token,
         "token_type": "bearer",
-        "user": {
-            "username": user.username,
-            "display_name": user.display_name,
-            "role": "admin" if user.is_admin else "user",
-            "language": user.language,
-        },
+        "user": _user_payload(user),
     }
 
 
@@ -269,7 +266,7 @@ async def bootstrap_register(
     return {
         "access_token": access_token,
         "token_type": "bearer",
-        "user": {"username": user.username, "display_name": user.display_name, "role": "admin", "language": user.language},
+        "user": _user_payload(user),
     }
 
 
@@ -410,12 +407,7 @@ async def update_invitation_settings(
 
 @router.get("/me")
 async def me(current_user: Annotated[User, Depends(get_current_user)]):
-    return {
-        "username": current_user.username,
-        "display_name": current_user.display_name,
-        "role": "admin" if current_user.is_admin else "user",
-        "language": current_user.language,
-    }
+    return _user_payload(current_user)
 
 
 @router.put("/language")
@@ -468,12 +460,7 @@ async def update_profile(
 
     username_changed = user.username != previous_username
 
-    result: dict = {
-        "username": user.username,
-        "display_name": user.display_name,
-        "role": "admin" if user.is_admin else "user",
-        "language": user.language,
-    }
+    result: dict = _user_payload(user)
 
     if username_changed:
         access_token = create_access_token(
@@ -510,10 +497,7 @@ async def list_users(
     result = await session.exec(select(User).order_by(User.username))
     return [
         {
-            "username": u.username,
-            "display_name": u.display_name,
-            "role": "admin" if u.is_admin else "user",
-            "language": u.language,
+            **_user_payload(u),
             "created_at": u.created_at.isoformat() if u.created_at else None,
         }
         for u in result.all()
@@ -548,12 +532,7 @@ async def create_user(
     session.add(user)
     await session.commit()
     await session.refresh(user)
-    return {
-        "username": user.username,
-        "display_name": user.display_name,
-        "role": "admin" if user.is_admin else "user",
-        "language": user.language,
-    }
+    return _user_payload(user)
 
 
 # ── Admin: update user role ───────────────────────────────────
@@ -580,12 +559,7 @@ async def update_user_role(
     user.is_admin = body.role == "admin"
     session.add(user)
     await session.commit()
-    return {
-        "username": user.username,
-        "display_name": user.display_name,
-        "role": "admin" if user.is_admin else "user",
-        "language": user.language,
-    }
+    return _user_payload(user)
 
 
 # ── Admin: delete user ────────────────────────────────────────

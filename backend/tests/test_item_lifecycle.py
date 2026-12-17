@@ -19,8 +19,6 @@ from app.services.item_lifecycle import ItemLifecycle
 @pytest.fixture
 def media_dir(tmp_path, monkeypatch):
     """Point the app's media dir at a temp directory."""
-    from app import config as config_module
-
     settings = get_settings()
     monkeypatch.setattr(settings, "media_dir", str(tmp_path))
     return tmp_path
