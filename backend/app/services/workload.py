@@ -8,11 +8,32 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app._sqlmodel_compat import col_in
-from app.models import Annotation, Project, ProjectMember, ProjectItemRef, User as UserModel
+from app.models import (
+    Annotation,
+    BatchAssignment,
+    Project,
+    ProjectMember,
+    ProjectItemRef,
+    User as UserModel,
+)
 
 
 class WorkloadService:
     """Stateless service for batch computation and redistribution."""
+
+    @staticmethod
+    async def read_batches(
+        db: AsyncSession, project_id: int
+    ) -> dict[str, list[str]]:
+        """Read batch assignments — the batch_assignments table is the
+        single source of truth for who annotates which items."""
+        result = await db.exec(
+            select(BatchAssignment).where(BatchAssignment.project_id == project_id)
+        )
+        batches: dict[str, list[str]] = {}
+        for row in result.all():
+            batches.setdefault(row.annotator_username, []).append(row.item_id)
+        return batches
 
     @staticmethod
     def compute_batches(
@@ -54,16 +75,7 @@ class WorkloadService:
         The new member gets unlabeled items taken from existing members.
         Existing members keep their labeled items; unlabeled ones may shift.
         """
-        old_batches: dict[str, list[str]] = project.batches or {}
-
-        # If no stored batches, try reading from the BatchAssignment table
-        if not old_batches:
-            from app.models import BatchAssignment
-            result = await db.exec(
-                select(BatchAssignment).where(BatchAssignment.project_id == project.id)
-            )
-            for row in result.all():
-                old_batches.setdefault(row.annotator_username, []).append(row.item_id)
+        old_batches = await WorkloadService.read_batches(db, project.id)
 
         # Get all member usernames (including the new one)
         member_result = await db.exec(

@@ -192,11 +192,7 @@ class IAMService:
         if project:
             from app.routes.project_routes import _read_batches, _write_batches
             old_batches = await _read_batches(db, project.id)
-            if not old_batches:
-                old_batches = project.batches or {}
             if old_batches:
-                # Temporarily set for redistribution
-                project.batches = old_batches
                 new_batches = await WorkloadService.redistribute_on_member_added(
                     db=db,
                     project=project,

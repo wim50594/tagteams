@@ -61,8 +61,9 @@ class Project(SQLModel, table=True):
     mode: str = Field(default="split")  # "split" | "verification"
     k_verifiers: int = Field(default=1)  # reviewers per item in verification mode
     created_at: datetime = Field(default_factory=utcnow)
-    # Persistent batch assignments: {username: [item_id, ...]}
-    batches: dict | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    # Batch assignments live exclusively in the batch_assignments table.
+    # The legacy Project.batches JSON column was migrated into it and
+    # dropped by _migrate_schema (see app/database.py).
 
     owner_id: int = Field(foreign_key="users.id", nullable=False)
 

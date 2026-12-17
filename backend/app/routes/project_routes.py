@@ -62,14 +62,8 @@ def _project_item_id(project_id: int, content_hash: str) -> str:
 
 
 async def _read_batches(db: AsyncSession, project_id: int) -> dict[str, list[str]]:
-    """Read batch assignments from the BatchAssignment table."""
-    result = await db.exec(
-        select(BatchAssignment).where(BatchAssignment.project_id == project_id)
-    )
-    batches: dict[str, list[str]] = {}
-    for row in result.all():
-        batches.setdefault(row.annotator_username, []).append(row.item_id)
-    return batches
+    """Read batch assignments (delegates to WorkloadService)."""
+    return await WorkloadService.read_batches(db, project_id)
 
 
 async def _write_batches(
@@ -357,10 +351,8 @@ async def list_projects(
         )
         item_ids = [r.item_id for r in refs_result.all()]
 
-        # Read batches from table
+        # Read batches from the batch_assignments table
         batches = await _read_batches(db, p.id)
-        if not batches:
-            batches = p.batches or {}
         my_batch = batches.get(current_user.username, [])
         my_progress = None
         if my_batch:
@@ -451,8 +443,6 @@ async def get_project(
 
     # Use stored batches
     batches = await _read_batches(db, project.id)
-    if not batches:
-        batches = project.batches or {}
 
     # Fetch item names for the response
     items_list = []

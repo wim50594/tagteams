@@ -44,6 +44,59 @@ def _migrate_schema(sync_conn) -> None:
             )
         )
 
+    _migrate_legacy_batches(sync_conn, inspector)
+
+
+def _migrate_legacy_batches(sync_conn, inspector) -> None:
+    """One-time migration: projects.batches JSON → batch_assignments table.
+
+    Batch assignments previously lived as a JSON dict on the project row.
+    They now live exclusively in batch_assignments (single source of
+    truth). Backfill any project whose JSON column still holds data and
+    has no table rows, then drop the column.
+    """
+    if not inspector.has_table("projects"):
+        return
+    columns = {c["name"] for c in inspector.get_columns("projects")}
+    if "batches" not in columns:
+        return
+
+    rows = sync_conn.execute(
+        text("SELECT id, batches FROM projects WHERE batches IS NOT NULL")
+    ).all()
+    for project_id, batches_value in rows:
+        if isinstance(batches_value, str):
+            try:
+                batches = json.loads(batches_value)
+            except json.JSONDecodeError:
+                batches = {}
+        elif isinstance(batches_value, dict):
+            batches = batches_value
+        else:
+            batches = {}
+        if not batches:
+            continue
+
+        existing = sync_conn.execute(
+            text("SELECT COUNT(*) FROM batch_assignments WHERE project_id = :pid"),
+            {"pid": project_id},
+        ).scalar()
+        if existing:
+            continue
+
+        for username, item_ids in batches.items():
+            for item_id in item_ids:
+                sync_conn.execute(
+                    text(
+                        "INSERT INTO batch_assignments "
+                        "(project_id, annotator_username, item_id) "
+                        "VALUES (:pid, :username, :item_id)"
+                    ),
+                    {"pid": project_id, "username": username, "item_id": item_id},
+                )
+
+    sync_conn.execute(text("ALTER TABLE projects DROP COLUMN batches"))
+
 
 async def init_db() -> None:
     """Create tables and apply backwards-compatible additive schema changes."""
