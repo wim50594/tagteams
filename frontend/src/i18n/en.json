@@ -72,7 +72,11 @@
       "manualDesc": "One label per line. Use > for hierarchy, e.g. Animals > Mammals > Dogs",
       "labelsLoaded": "{{count}} labels loaded from \"{{file}}\"",
       "labelsParsed": "{{count}} labels parsed from text",
-      "tableHeaders": ["Name", "Full path", "Level"],
+      "tableHeaders": [
+        "Name",
+        "Full path",
+        "Level"
+      ],
       "back": "← Back",
       "teamNext": "Team & Start →"
     },
@@ -132,7 +136,6 @@
     "rawPerUser": "Raw (per user)",
     "merged": "Merged (consolidated)",
     "openConflicts": "open conflict",
-    "openConflicts_plural": "open conflicts",
     "progressPerUser": "Progress per user",
     "exportCsv": "Export CSV 📥",
     "backToWorkspace": "← Back to workspace",
@@ -145,7 +148,19 @@
     "selectAll": "Select all",
     "clear": "Clear",
     "cancel": "Cancel",
-    "saveResolution": "Save resolution"
+    "saveResolution": "Save resolution",
+    "annotatedOf": "{{labeled}} of {{total}} annotated",
+    "openBadge": "open",
+    "tableHeaders": [
+      "Item",
+      "Type",
+      "Submissions",
+      "Status"
+    ],
+    "noneLabel": "none",
+    "noLabels": "no labels",
+    "openConflicts_one": "open conflict",
+    "openConflicts_other": "open conflicts"
   },
   "profile": {
     "title": "Profile",
@@ -260,6 +275,9 @@
   "common": {
     "loading": "Loading…",
     "remove": "Remove",
-    "unknown": "Unknown"
+    "unknown": "Unknown",
+    "chooseFiles": "Choose files",
+    "chooseFolder": "Choose folder 📁",
+    "orDragDrop": "or drag & drop here"
   }
 }

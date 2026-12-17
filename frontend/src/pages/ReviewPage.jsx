@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 
 import ItemDisplay from "../components/ItemDisplay";
 import { api } from "../lib/api";
@@ -7,6 +8,7 @@ import { useAuth } from "../lib/auth";
 import { APP_NAME } from '../lib/constants';
 
 export default function ReviewPage() {
+  const { t } = useTranslation();
   const { sessionId } = useParams();
   const navigate = useNavigate();
   const { isAdmin } = useAuth();
@@ -79,7 +81,7 @@ export default function ReviewPage() {
   if (!session)
     return (
       <div className="flex items-center justify-center h-64 text-slate-400">
-        Loading…
+        {t("common.loading")}
       </div>
     );
 
@@ -97,7 +99,7 @@ export default function ReviewPage() {
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b pb-4">
           <div>
             <h1 className="text-xl font-black text-slate-900">
-              Review & Export
+              {t("review.title")}
             </h1>
             <p className="text-sm text-slate-500">{session.name}</p>
           </div>
@@ -107,22 +109,21 @@ export default function ReviewPage() {
               onChange={(e) => setExportMode(e.target.value)}
               className="input-base !w-auto"
             >
-              <option value="raw">Raw (per user)</option>
+              <option value="raw">{t("review.rawPerUser")}</option>
               <option value="merged" disabled={!canMerge}>
-                Merged (consolidated)
+                {t("review.merged")}
               </option>
             </select>
             {session.verification_mode && !canMerge && (
               <span className="text-xs text-amber-600 font-bold whitespace-nowrap">
-                ⚠ {openConflicts.length} open conflict
-                {openConflicts.length !== 1 ? "s" : ""}
+                ⚠ {t("review.openConflicts", { count: openConflicts.length })}
               </span>
             )}
             <button
               onClick={downloadExport}
               className="btn-primary bg-emerald-600 hover:bg-emerald-700"
             >
-              Export CSV 📥
+              {t("review.exportCsv")}
             </button>
           </div>
         </div>
@@ -147,7 +148,7 @@ export default function ReviewPage() {
                 />
               </div>
               <p className="text-xs text-slate-500">
-                {stat.labeled} of {stat.total} annotated
+                {t("review.annotatedOf", { labeled: stat.labeled, total: stat.total })}
               </p>
             </div>
           ))}
@@ -157,31 +158,31 @@ export default function ReviewPage() {
         {session.verification_mode && (
           <div className="border-t pt-5 space-y-3">
             <h3 className="text-sm font-bold text-slate-700 flex items-center gap-2">
-              ⚡ Conflicts
+              ⚡ {t("review.conflicts")}
               {openConflicts.length > 0 && (
                 <span className="bg-red-100 text-red-700 px-2 py-0.5 rounded-full text-xs font-bold">
-                  {openConflicts.length} open
+                  {openConflicts.length} {t("review.openBadge")}
                 </span>
               )}
               {resolvedConflicts.length > 0 && (
                 <span className="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full text-xs font-bold">
-                  {resolvedConflicts.length} resolved
+                  {resolvedConflicts.length} {t("review.resolved")}
                 </span>
               )}
             </h3>
             {conflicts.length === 0 ? (
               <div className="border-2 border-dashed border-slate-200 rounded-xl p-8 text-center text-slate-400 text-sm">
-                No conflicts found ✅
+                {t("review.noConflicts")} ✅
               </div>
             ) : (
               <div className="border border-slate-200 rounded-xl overflow-hidden">
                 <table className="w-full text-xs">
                   <thead className="bg-slate-50 border-b">
                     <tr>
-                      {["Item", "Type", "Submissions", "Status", ""].map(
-                        (h) => (
+                      {t("review.tableHeaders", { returnObjects: true }).map(
+                        (h, i) => (
                           <th
-                            key={h}
+                            key={i}
                             className="text-left p-3 font-bold text-slate-500"
                           >
                             {h}
@@ -209,7 +210,7 @@ export default function ReviewPage() {
                                 d.labels.slice(0, 2).join(", ") +
                                 (d.labels.length > 2 ? "…" : "")
                               ) : (
-                                <em>none</em>
+                                <em>{t("review.noneLabel")}</em>
                               )}
                             </div>
                           ))}
@@ -217,11 +218,11 @@ export default function ReviewPage() {
                         <td className="p-3">
                           {c.resolved ? (
                             <span className="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded font-bold">
-                              ✅ Resolved
+                              ✅ {t("review.resolved")}
                             </span>
                           ) : (
                             <span className="bg-amber-100 text-amber-700 px-2 py-0.5 rounded font-bold">
-                              ⚠ Open
+                              ⚠ {t("review.openBadge")}
                             </span>
                           )}
                         </td>
@@ -230,7 +231,7 @@ export default function ReviewPage() {
                             onClick={() => openModal(c)}
                             className="btn-secondary !text-xs !px-2.5 !py-1"
                           >
-                            Resolve
+                            {t("review.resolve")}
                           </button>
                         </td>
                       </tr>
@@ -247,7 +248,7 @@ export default function ReviewPage() {
         onClick={() => navigate(`/workspace/${sessionId}`)}
         className="text-indigo-600 text-sm font-semibold hover:underline"
       >
-        ← Back to workspace
+        {t("review.backToWorkspace")}
       </button>
 
       {/* ── Conflict modal ── */}
@@ -255,7 +256,7 @@ export default function ReviewPage() {
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden">
             <div className="bg-slate-900 text-white px-6 py-4 flex justify-between items-center">
-              <h3 className="font-bold">Resolve conflict</h3>
+              <h3 className="font-bold">{t("review.resolveTitle")}</h3>
               <button
                 onClick={() => {
                   setModalItem(null);
@@ -286,7 +287,7 @@ export default function ReviewPage() {
                       {d.display_name || d.annotator}:
                     </span>{" "}
                     {d.labels.join(", ") || (
-                      <em className="text-slate-400">no labels</em>
+                      <em className="text-slate-400">{t("review.noLabels")}</em>
                     )}
                   </div>
                 ))}
@@ -296,20 +297,20 @@ export default function ReviewPage() {
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <p className="text-xs font-bold text-slate-500 uppercase tracking-wide">
-                    Select final tags:
+                    {t("review.selectFinalTags")}
                   </p>
                   <div className="flex gap-1.5">
                     <button
                       onClick={() => setModalSelected([...allChoices])}
                       className="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold px-2.5 py-1 rounded-lg border border-indigo-200 transition"
                     >
-                      Select all
+                      {t("review.selectAll")}
                     </button>
                     <button
                       onClick={() => setModalSelected([])}
                       className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold px-2.5 py-1 rounded-lg transition"
                     >
-                      Clear
+                      {t("review.clear")}
                     </button>
                   </div>
                 </div>
@@ -345,10 +346,10 @@ export default function ReviewPage() {
                 }}
                 className="btn-secondary"
               >
-                Cancel
+                {t("review.cancel")}
               </button>
               <button onClick={saveResolution} className="btn-primary">
-                Save resolution
+                {t("review.saveResolution")}
               </button>
             </div>
           </div>

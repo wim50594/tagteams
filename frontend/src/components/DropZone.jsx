@@ -1,10 +1,12 @@
 import { useState, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * Drag-and-drop + click file upload zone.
  * Supports folder uploads via webkitdirectory.
  */
 export default function DropZone({ onFiles, accept, label, icon, colorClass = 'indigo', directory = false, disabled = false }) {
+  const { t } = useTranslation()
   const [active, setActive] = useState(false)
   const fileRef = useRef()
   const dirRef = useRef()
@@ -63,7 +65,7 @@ export default function DropZone({ onFiles, accept, label, icon, colorClass = 'i
           onClick={() => fileRef.current?.click()}
           className={c.btn}
         >
-          Choose files
+          {t('common.chooseFiles')}
         </button>
         {directory && (
           <button
@@ -72,7 +74,7 @@ export default function DropZone({ onFiles, accept, label, icon, colorClass = 'i
             onClick={() => dirRef.current?.click()}
             className="bg-slate-700 hover:bg-slate-800 text-white font-semibold px-3 py-1.5 rounded-md text-xs shadow-sm transition disabled:opacity-40"
           >
-            Choose folder 📁
+            {t('common.chooseFolder')}
           </button>
         )}
       </div>
@@ -80,7 +82,7 @@ export default function DropZone({ onFiles, accept, label, icon, colorClass = 'i
       {directory && (
         <input ref={dirRef} type="file" webkitdirectory="true" multiple onChange={(e) => onFiles(Array.from(e.target.files))} className="hidden" />
       )}
-      <p className="text-xs text-slate-400 mt-2">or drag & drop here</p>
+      <p className="text-xs text-slate-400 mt-2">{t('common.orDragDrop')}</p>
     </div>
   )
 }

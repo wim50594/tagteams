@@ -1,5 +1,6 @@
 import { batchSummary } from '../lib/batches'
 import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import DropZone from '../components/DropZone'
 import { TYPE_ICONS } from '../lib/constants'
@@ -9,9 +10,9 @@ import { useAuth } from '../lib/auth'
 import { useNavigate, useParams } from 'react-router-dom'
 
 const STEPS = [
-  { id: 1, label: 'Data', icon: '📥' },
-  { id: 2, label: 'Taxonomy', icon: '🗂️' },
-  { id: 3, label: 'Team & Start', icon: '🚀' },
+  { id: 1, labelKey: 'config.steps.data', icon: '📥' },
+  { id: 2, labelKey: 'config.steps.taxonomy', icon: '🗂️' },
+  { id: 3, labelKey: 'config.steps.team', icon: '🚀' },
 ]
 
 const formatBytes = (n) => {
@@ -22,6 +23,7 @@ const formatBytes = (n) => {
 }
 
 export default function ConfigPage() {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const { sessionId } = useParams()
   const isEditing = Boolean(sessionId)
@@ -214,7 +216,7 @@ export default function ConfigPage() {
     try {
       const d = await api.post('/api/upload/labels', { form: fd })
       setTaxonomy(d.taxonomy || [])
-      setTaxStatus(`✅ ${(d.taxonomy || []).length} labels loaded from "${files[0].name}"`)
+      setTaxStatus(`✅ ${t('config.step2.labelsLoaded', { count: (d.taxonomy || []).length, file: files[0].name })}`)
     } catch (e) { alert('Taxonomy upload failed: ' + e.message) }
   }
 
@@ -245,8 +247,8 @@ export default function ConfigPage() {
 
   const saveProject = async () => {
     const errs = {}
-    if (!projectName.trim()) errs.name = 'Project name is required'
-    if (!selectedAnnotators.length) errs.annotators = 'At least one user is required'
+    if (!projectName.trim()) errs.name = t('config.errors.nameRequired')
+    if (!selectedAnnotators.length) errs.annotators = t('config.errors.userRequired')
     if (Object.keys(errs).length) { setErrors(errs); return }
     setErrors({})
 
@@ -282,7 +284,7 @@ export default function ConfigPage() {
   )
 
   if (loadingProject) {
-    return <div className="flex items-center justify-center h-64 text-slate-400">Loading project…</div>
+    return <div className="flex items-center justify-center h-64 text-slate-400">{t('common.loading')}</div>
   }
 
   return (
@@ -290,8 +292,8 @@ export default function ConfigPage() {
       {/* Header */}
       {isEditing && (
         <div className="flex items-center justify-between bg-indigo-50 border border-indigo-200 rounded-xl px-4 py-3">
-          <p className="text-sm font-semibold text-indigo-800">✏️ Editing project: {projectName || '(untitled)'}</p>
-          <button onClick={() => navigate('/')} className="text-xs text-indigo-600 hover:underline font-medium">← Back to projects</button>
+          <p className="text-sm font-semibold text-indigo-800">✏️ {t('config.editing')}: {projectName || '(untitled)'}</p>
+          <button onClick={() => navigate('/')} className="text-xs text-indigo-600 hover:underline font-medium">{t('config.backToProjects')}</button>
         </div>
       )}
 
@@ -304,7 +306,7 @@ export default function ConfigPage() {
               className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition whitespace-nowrap
                 ${step === s.id ? 'bg-indigo-600 text-white shadow' : 'bg-white text-slate-500 border hover:border-indigo-300'}`}
             >
-              <span>{s.icon}</span> {s.label}
+              <span>{s.icon}</span> {t(s.labelKey)}
             </button>
             {i < STEPS.length - 1 && <div className="flex-1 h-0.5 bg-slate-200 mx-1" />}
           </div>
@@ -315,9 +317,9 @@ export default function ConfigPage() {
       {step === 1 && (
         <div className="card space-y-5">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Step 1: Upload data</h2>
+            <h2 className="text-lg font-bold text-slate-900">{t('config.step1.title')}</h2>
             <p className="text-sm text-slate-500 mt-1">
-              Supported: images (PNG/JPG/GIF/WEBP/SVG), PDFs, Word documents (DOCX), text (TXT/MD), spreadsheets (CSV/TSV/XLSX)
+              {t('config.step1.desc')}
             </p>
           </div>
 
@@ -326,7 +328,7 @@ export default function ConfigPage() {
             <div className="border border-blue-200 rounded-xl overflow-hidden">
               <div className="bg-blue-50 px-4 py-2.5 border-b border-blue-200">
                 <p className="text-xs font-bold text-blue-800">
-                  📦 {existingItems.length} existing item(s) — click ✕ to remove
+                  📦 {existingItems.length} {t('config.step1.existingItems')}
                 </p>
               </div>
               <ul className="max-h-48 overflow-y-auto divide-y divide-slate-100">
@@ -356,7 +358,7 @@ export default function ConfigPage() {
           <DropZone
             onFiles={handleDataUpload}
             icon="📥" directory
-            label={uploading ? 'Uploading…' : 'Drop files or folder here'}
+            label={uploading ? t('config.step1.uploading') : t('config.step1.dropFiles')}
             disabled={uploading}
           />
 
@@ -403,7 +405,7 @@ export default function ConfigPage() {
                   onClick={clearAll}
                   className="text-xs font-semibold text-red-600 hover:text-red-700 hover:underline"
                 >
-                  Remove all
+                  {t('config.step1.removeAll')}
                 </button>
               </div>
               <ul className="max-h-64 overflow-y-auto divide-y divide-slate-100">
@@ -431,7 +433,7 @@ export default function ConfigPage() {
                       onClick={() => removeFile(f.item_ids, f.name)}
                       className="text-slate-400 hover:text-red-600 transition"
                       aria-label={`Remove ${f.name}`}
-                      title="Remove"
+                      title={t('common.remove')}
                     >
                       ✕
                     </button>
@@ -443,7 +445,7 @@ export default function ConfigPage() {
 
           {uploadedFiles.length > 0 && (
             <div className="flex justify-end">
-              <button onClick={() => setStep(2)} className="btn-primary">Taxonomy →</button>
+              <button onClick={() => setStep(2)} className="btn-primary">{t('config.step1.taxonomyNext')}</button>
             </div>
           )}
         </div>
@@ -453,23 +455,22 @@ export default function ConfigPage() {
       {step === 2 && (
         <div className="card space-y-5">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Step 2: Upload taxonomy</h2>
+            <h2 className="text-lg font-bold text-slate-900">{t('config.step2.title')}</h2>
             <p className="text-sm text-slate-500 mt-1">
-              CSV/TSV (multiple columns = hierarchy levels) or TXT (one class per line,{' '}
-              <code className="bg-slate-100 px-1 rounded text-xs">&gt;</code> for hierarchy)
+              {t('config.step2.desc')}
             </p>
           </div>
           <DropZone onFiles={handleTaxUpload} icon="🗂️" colorClass="teal" accept=".csv,.tsv,.txt"
-            label="Drop taxonomy file (CSV, TSV, TXT)" />
+            label={t('config.step2.dropFile')} />
 
           {/* Manual label input */}
           <details className="bg-slate-50 border border-slate-200 rounded-xl p-4">
             <summary className="text-sm font-bold text-slate-700 cursor-pointer">
-              ✍️ Or type / paste labels manually
+              {t('config.step2.manualTitle')}
             </summary>
             <div className="mt-3 space-y-3">
               <p className="text-xs text-slate-500">
-                One label per line. Use <code className="bg-slate-200 px-1 rounded">&gt;</code> for hierarchy, e.g. <code className="bg-slate-200 px-1 rounded">Animals &gt; Mammals &gt; Dogs</code>
+                {t('config.step2.manualDesc')}
               </p>
               <textarea
                 rows={8}
@@ -480,7 +481,7 @@ export default function ConfigPage() {
                   const parsed = parseTextLabels(e.target.value)
                   if (parsed.length) {
                     setTaxonomy(parsed)
-                    setTaxStatus(`✅ ${parsed.length} labels parsed from text`)
+                    setTaxStatus(`✅ ${t('config.step2.labelsParsed', { count: parsed.length })}`)
                   }
                 }}
               />
@@ -496,7 +497,7 @@ export default function ConfigPage() {
               <table className="w-full text-xs">
                 <thead className="bg-slate-50 sticky top-0">
                   <tr>
-                    {['Name', 'Full path', 'Level'].map((h) => (
+                    {t('config.step2.tableHeaders', { returnObjects: true }).map((h) => (
                       <th key={h} className="text-left p-2.5 font-bold text-slate-500">{h}</th>
                     ))}
                   </tr>
@@ -520,10 +521,10 @@ export default function ConfigPage() {
           )}
 
           <div className="flex justify-between">
-            <button onClick={() => setStep(1)} className="text-slate-500 text-sm font-medium hover:underline">← Back</button>
+            <button onClick={() => setStep(1)} className="text-slate-500 text-sm font-medium hover:underline">{t('config.step2.back')}</button>
             {taxonomy.length > 0 && (
               <button onClick={() => setStep(3)} className="bg-teal-600 hover:bg-teal-700 text-white font-semibold px-5 py-2 rounded-lg text-sm shadow transition">
-                Team & Start →
+                {t('config.step2.teamNext')}
               </button>
             )}
           </div>
@@ -533,16 +534,16 @@ export default function ConfigPage() {
       {/* ── Step 3: Team ── */}
       {step === 3 && (
         <div className="card space-y-5">
-          <h2 className="text-lg font-bold text-slate-900">Step 3: Configure team & launch</h2>
+          <h2 className="text-lg font-bold text-slate-900">{t('config.step3.title')}</h2>
 
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1 uppercase tracking-wide">
-              Project name <span className="text-red-500">*</span>
+              {t('config.step3.projectName')} <span className="text-red-500">*</span>
             </label>
             <input
               type="text" value={projectName}
               onChange={(e) => { setProjectName(e.target.value); setErrors((p) => ({ ...p, name: null })) }}
-              placeholder="e.g. Literature Screening Q1 2025"
+              placeholder={t('config.step3.projectNamePlaceholder')}
               className={`input-base ${errors.name ? 'input-error' : ''}`}
             />
             {errors.name && <p className="text-xs text-red-600 mt-1">⚠ {errors.name}</p>}
@@ -550,14 +551,14 @@ export default function ConfigPage() {
 
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1 uppercase tracking-wide">
-              Team <span className="text-red-500">*</span>
+              {t('config.step3.team')} <span className="text-red-500">*</span>
             </label>
-            <p className="text-xs text-slate-400 mb-3">Add users and assign their project role.</p>
+            <p className="text-xs text-slate-400 mb-3">{t('config.step3.teamDesc')}</p>
 
             {/* Owner transfer (edit mode only) */}
             {isEditing && (
               <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 mb-3 space-y-2">
-                <p className="text-xs font-bold text-amber-800">👑 Project owner</p>
+                <p className="text-xs font-bold text-amber-800">👑 {t('config.step3.owner')}</p>
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-semibold text-amber-900">
                     {selectedAnnotators.find(u => u.role === 'owner')?.display_name || 'Unknown'}
@@ -575,7 +576,7 @@ export default function ConfigPage() {
                       })))
                     }}
                   >
-                    <option value="">Transfer to…</option>
+                    <option value="">{t('config.step3.transferTo')}</option>
                     {selectedAnnotators.filter(u => u.role !== 'owner').map(u => (
                       <option key={u.username} value={u.username}>{u.display_name}</option>
                     ))}
@@ -603,18 +604,18 @@ export default function ConfigPage() {
                         }}
                         className="text-xs border border-slate-200 rounded-lg px-2 py-1 font-medium bg-slate-50 hover:border-indigo-300 focus:outline-none focus:border-indigo-400 transition"
                       >
-                        <option value="annotator">Annotator</option>
-                        <option value="maintainer">Maintainer</option>
+                        <option value="annotator">{t('config.step3.role.annotator')}</option>
+                        <option value="maintainer">{t('config.step3.role.maintainer')}</option>
                       </select>
                     ) : (
                       <span className="text-xs font-bold uppercase text-amber-700 bg-amber-100 px-2 py-1 rounded-full border border-amber-200">
-                        Owner
+                        {t('config.step3.role.owner')}
                       </span>
                     )}
                     <button
                       onClick={() => setSelectedAnnotators(prev => prev.filter(m => m.username !== u.username))}
                       className="text-slate-400 hover:text-red-500 transition text-sm font-bold ml-1"
-                      title="Remove"
+                      title={t('common.remove')}
                     >
                       ✕
                     </button>
@@ -628,7 +629,7 @@ export default function ConfigPage() {
               allUsers={allUsers}
               selected={selectedAnnotators}
               onChange={(v) => { setSelectedAnnotators(v.map(u => ({ ...u, role: u.role || 'annotator' }))); setErrors((p) => ({ ...p, annotators: null })) }}
-              placeholder="Search users to add…"
+              placeholder={t('config.step3.addUser')}
               hideChips
             />
             {errors.annotators && <p className="text-xs text-red-600 mt-1">⚠ {errors.annotators}</p>}
@@ -636,13 +637,13 @@ export default function ConfigPage() {
 
           {/* Batch mode */}
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-4">
-            <p className="text-sm font-bold text-slate-700">Batch mode:</p>
+            <p className="text-sm font-bold text-slate-700">{t('config.step3.batchMode')}</p>
 
             <label className="flex items-start gap-3 cursor-pointer">
               <input type="radio" checked={!verifyMode} onChange={() => setVerifyMode(false)} className="mt-0.5" />
               <div>
-                <p className="text-sm font-semibold text-slate-800">Split (round-robin)</p>
-                <p className="text-xs text-slate-500 mt-0.5">Each item is annotated by exactly one person. Fast, no cross-validation.</p>
+                <p className="text-sm font-semibold text-slate-800">{t('config.step3.split')}</p>
+                <p className="text-xs text-slate-500 mt-0.5">{t('config.step3.splitDesc')}</p>
                 {!verifyMode && summary && (
                   <p className="text-xs text-indigo-600 font-medium mt-1.5 bg-indigo-50 px-2 py-1 rounded">→ {summary}</p>
                 )}
@@ -652,25 +653,25 @@ export default function ConfigPage() {
             <label className="flex items-start gap-3 cursor-pointer">
               <input type="radio" checked={verifyMode} onChange={() => setVerifyMode(true)} className="mt-0.5" />
               <div className="w-full">
-                <p className="text-sm font-semibold text-slate-800">Verification (k people per item)</p>
+                <p className="text-sm font-semibold text-slate-800">{t('config.step3.verification')}</p>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Each item is reviewed by multiple people; work is distributed evenly. Conflicts are visible in Review.
+                  {t('config.step3.verificationDesc')}
                 </p>
                 {verifyMode && (
                   <div className="mt-2 space-y-2">
                     <div className="flex items-center gap-3 bg-white border border-amber-200 rounded-lg px-3 py-2">
-                      <label className="text-xs font-semibold text-slate-700 whitespace-nowrap">Reviewers per item:</label>
+                      <label className="text-xs font-semibold text-slate-700 whitespace-nowrap">{t('config.step3.reviewersPerItem')}</label>
                       <input
                         type="number" min={1} max={selectedAnnotators.length || 1}
                         value={verifiersPerItem}
                         onChange={(e) => setVerifiersPerItem(Math.max(1, Math.min(Number(e.target.value), selectedAnnotators.length || 1)))}
                         className="w-16 border border-amber-300 rounded px-2 py-1 text-sm font-bold text-amber-700 text-center focus:outline-none"
                       />
-                      <span className="text-xs text-slate-400">of {selectedAnnotators.length || '?'} available</span>
+                      <span className="text-xs text-slate-400">{verifiersPerItem} {t('config.step3.of')} {selectedAnnotators.length || '?'} {t('config.step3.available')}</span>
                     </div>
                     {summary && (
                       <div className="text-xs bg-amber-50 border border-amber-200 rounded-lg p-2.5">
-                        <p className="font-semibold text-amber-800 mb-0.5">📊 Workload estimate:</p>
+                        <p className="font-semibold text-amber-800 mb-0.5">📊 {t('config.step3.workloadEstimate')}</p>
                         <p className="text-amber-700">{summary}</p>
                       </div>
                     )}
@@ -681,13 +682,13 @@ export default function ConfigPage() {
           </div>
 
           <div className="flex justify-between items-center pt-2">
-            <button onClick={() => setStep(2)} className="text-slate-500 text-sm font-medium hover:underline">← Back</button>
+            <button onClick={() => setStep(2)} className="text-slate-500 text-sm font-medium hover:underline">{t('config.step3.back')}</button>
             <button
               onClick={saveProject}
               disabled={saving || !projectName.trim() || !selectedAnnotators.length}
               className="btn-primary !px-8 !py-3 !text-base"
             >
-              {saving ? (isEditing ? 'Saving…' : 'Creating…') : (isEditing ? '💾 Save changes' : '🚀 Launch project')}
+              {saving ? (isEditing ? t('config.step3.saving') : t('config.step3.creating')) : (isEditing ? t('config.step3.save') : t('config.step3.launch'))}
             </button>
           </div>
         </div>
