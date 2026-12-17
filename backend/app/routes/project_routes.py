@@ -28,7 +28,8 @@ from app.database import (
     cache_delete,
     cache_get,
     cache_key_item,
-    cache_key_session,
+    cache_key_project,
+    cache_key_project_progress,
     cache_set,
     get_session,
 )
@@ -93,13 +94,6 @@ async def _write_batches(
                 item_id=item_id,
             ))
     await db.flush()
-
-def cache_key_project(project_id: int) -> str:
-    return f"cache:project:{project_id}"
-
-
-def cache_key_project_progress(project_id: int) -> str:
-    return f"cache:progress:{project_id}"
 
 
 # ── Helpers ───────────────────────────────────────────────────
@@ -724,7 +718,6 @@ async def update_project(
     await cache_delete(
         cache_key_project(project_id),
         cache_key_project_progress(project_id),
-        cache_key_session(str(project_id)),
     )
     return {"status": "ok", "id": str(project.id)}
 
@@ -802,7 +795,6 @@ async def delete_project(
     await cache_delete(
         cache_key_project(project_id),
         cache_key_project_progress(project_id),
-        cache_key_session(str(project_id)),
     )
     return {"status": "deleted", "deleted_items": deleted_items, "deleted_files": deleted_files}
 
