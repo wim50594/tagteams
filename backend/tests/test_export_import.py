@@ -9,7 +9,8 @@ from sqlmodel import select
 from app._sqlmodel_compat import col_in
 from app.auth import hash_password
 from app.models import User, Project, ProjectMember, Item, Annotation, FinalDecision
-from app.routes.project_routes import ProjectItemRef, _write_batches, _read_batches
+from app.services.project.workload import ProjectWorkloadManager
+from app.routes.project_routes import ProjectItemRef, _read_batches
 
 
 def _make_user(username, is_admin=False):
@@ -42,7 +43,9 @@ async def test_export_import_roundtrip(db):
     db.add(item)
     await db.flush()
 
-    await _write_batches(db, project.id, {"admin": ["test-item-1"], "alice": ["test-item-1"], "bob": []})
+    from app.services.project.workload import ProjectWorkloadManager
+    await ProjectWorkloadManager._write_batches(db, project.id, {"admin": ["test-item-1"], "alice": ["test-item-1"], "bob": []})
+
 
     db.add(Annotation(project_id=project.id, item_id="test-item-1", annotator_id=admin.id, labels=["cat"], version=1))
     db.add(Annotation(project_id=project.id, item_id="test-item-1", annotator_id=alice.id, labels=["dog"], version=1))
@@ -110,7 +113,9 @@ async def test_export_import_roundtrip(db):
     imported_batches = {}
     for username, items in pdata["batches"].items():
         imported_batches[username] = ["imported-item-1" if i == "test-item-1" else i for i in items]
-    await _write_batches(db, project2.id, imported_batches)
+    from app.services.project.workload import ProjectWorkloadManager
+    await ProjectWorkloadManager._write_batches(db, project2.id, imported_batches)
+
 
     for a in adata:
         uid = (await db.exec(select(User).where(User.username == a["annotator_username"]))).first().id

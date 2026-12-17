@@ -42,11 +42,13 @@ from app.services.conflict import ConflictService
 from app.services.iam import IAMService
 from app.services.project_service import (
     ProjectService,
-    _attach_project_to_items,
-    _write_batches,
 )
+from app.services.project.items import ProjectItemManager
+from app.services.project.workload import ProjectWorkloadManager
+
 from app.services.taxonomy import TaxonomyService
 from app.services.workload import WorkloadService
+from app.services.project.dto import ItemUpdateDTO
 
 router = APIRouter(prefix="/api", tags=["projects"])
 
@@ -145,7 +147,9 @@ async def create_project(
     # Attach items (transforms draft IDs to project-scoped IDs)
     item_ids = list(payload.get("item_ids") or [])
     if item_ids:
-        await _attach_project_to_items(db, project.id, item_ids)
+        from app.services.project.items import ProjectItemManager
+        await ProjectItemManager.sync_items(db, project, ItemUpdateDTO(item_ids=item_ids))
+
 
     # Get project-scoped item IDs after attachment
     refs_result = await db.exec(
@@ -160,7 +164,9 @@ async def create_project(
 
     # Compute and store initial batch assignments
     batches = WorkloadService.compute_batches(scoped_item_ids, member_usernames, mode_str, k_verifiers)
-    await _write_batches(db, project.id, batches)
+    from app.services.project.workload import ProjectWorkloadManager
+    await ProjectWorkloadManager._write_batches(db, project.id, batches)
+
 
     await db.commit()
     await db.refresh(project)

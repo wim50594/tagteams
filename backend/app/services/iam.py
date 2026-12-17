@@ -188,8 +188,8 @@ class IAMService:
         # Redistribute batches: give new member unlabeled items from existing members
         project = await db.get(Project, invitation.project_id)
         if project:
-            from app.routes.project_routes import _read_batches, _write_batches
-            old_batches = await _read_batches(db, project.id)
+            from app.services.project.workload import ProjectWorkloadManager
+            old_batches = await WorkloadService.read_batches(db, project.id)
             if old_batches:
                 new_batches = await WorkloadService.redistribute_on_member_added(
                     db=db,
@@ -197,7 +197,8 @@ class IAMService:
                     new_member_username=user.username,
                 )
                 if new_batches:
-                    await _write_batches(db, project.id, new_batches)
+                    await ProjectWorkloadManager._write_batches(db, project.id, new_batches)
+
 
         await db.commit()
         await db.refresh(user)
