@@ -637,6 +637,17 @@ async def update_project(
         if new_owner_member:
             new_owner_member.role = "owner"
             db.add(new_owner_member)
+        else:
+            # The new owner is not (yet) a project member. Without a
+            # membership row they would have no role at all and lose all
+            # manage rights — create one so ownership stays consistent.
+            db.add(
+                ProjectMember(
+                    project_id=project.id,
+                    user_id=new_owner_id,
+                    role="owner",
+                )
+            )
 
         project.owner_id = new_owner_id
 
