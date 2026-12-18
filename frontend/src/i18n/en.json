@@ -109,6 +109,14 @@
       "creating": "Creating…",
       "saving": "Saving…"
     },
+    "saveBar": {
+      "save": "💾 Save",
+      "unsaved": "Unsaved changes",
+      "saved": "All changes saved",
+      "newProjectHint": "Complete all steps to launch the project.",
+      "leaveConfirm": "You have unsaved changes. Leave anyway?",
+      "savedToast": "Changes saved"
+    },
     "errors": {
       "nameRequired": "Project name is required",
       "userRequired": "At least one user is required"

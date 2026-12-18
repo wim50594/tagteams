@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
+import Toast from '../components/Toast'
+import { useToast } from '../lib/useToast'
 
 const ROLE_BADGE = {
   admin: 'bg-violet-100 text-violet-800 border-violet-200',
@@ -50,7 +52,7 @@ export default function UsersPage() {
   const [saving, setSaving] = useState(false)
   const [creatingInvitation, setCreatingInvitation] = useState(false)
   const [updatingRole, setUpdatingRole] = useState(null)
-  const [toast, setToast] = useState(null)
+  const [toast, showToast] = useToast()
 
   useEffect(() => {
     loadUsers()
@@ -65,11 +67,6 @@ export default function UsersPage() {
     } catch {
       // Account administration remains available if projects cannot be loaded.
     }
-  }
-
-  const showToast = (msg, type = 'success') => {
-    setToast({ msg, type })
-    setTimeout(() => setToast(null), 3000)
   }
 
   const copyLink = async (link) => {
@@ -166,11 +163,7 @@ export default function UsersPage() {
 
   return (
     <div className="max-w-5xl mx-auto space-y-8">
-      {toast && (
-        <div className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-xl shadow-lg text-sm font-semibold ${toast.type === 'error' ? 'bg-red-600 text-white' : 'bg-emerald-600 text-white'}`}>
-          {toast.msg}
-        </div>
-      )}
+      <Toast toast={toast} />
 
       <div>
         <h1 className="text-2xl font-black text-slate-900">{t('usersPage.title')}</h1>

@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import DropZone from '../components/DropZone'
+import Toast from '../components/Toast'
+import { useToast } from '../lib/useToast'
 import { TYPE_ICONS } from '../lib/constants'
 import UserAutocomplete from '../components/UserAutocomplete'
 import { api } from '../lib/api'
@@ -21,6 +23,9 @@ const formatBytes = (n) => {
   const i = Math.min(Math.floor(Math.log(n) / Math.log(1024)), u.length - 1)
   return `${(n / 1024 ** i).toFixed(i ? 1 : 0)} ${u[i]}`
 }
+
+// Stable identity key for an annotator entry; used for dirty-state comparison
+const annotatorKey = (u) => `${u.username}:${u.role || 'annotator'}`
 
 export default function ConfigPage() {
   const { t } = useTranslation()
@@ -52,6 +57,24 @@ export default function ConfigPage() {
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
 
+  // Toast + dirty tracking for the persistent save bar (steps 1 & 2)
+  const [toast, showToast] = useToast()
+  const [savedSnapshot, setSavedSnapshot] = useState(null)
+  // Create mode: the first save creates the project; the returned id turns all
+  // later saves into updates instead of creating duplicates.
+  const [savedProjectId, setSavedProjectId] = useState(null)
+
+  // Snapshot of everything that only persists via save-full (draft state).
+  // New uploads are intentionally excluded: they persist server-side immediately.
+  const makeSnapshot = () => ({
+    name: projectName,
+    annotators: selectedAnnotators.map(annotatorKey).sort(),
+    verifyMode,
+    verifiersPerItem,
+    taxonomy: JSON.stringify(taxonomy),
+    existingItemIds: existingItems.map((it) => it.item_id).sort(),
+  })
+
   useEffect(() => {
     api.get('/api/auth/users').then((users) => {
       setAllUsers(users)
@@ -74,7 +97,8 @@ export default function ConfigPage() {
         setVerifyMode(s.verification_mode || false)
         setVerifiersPerItem(s.verifiers_per_item || 2)
         // Store existing items (for display + removal in edit mode)
-        setExistingItems(s.items || (s.item_ids || []).map(id => ({ item_id: id, name: 'Unknown item', type: 'text' })))
+        const initialItems = s.items || (s.item_ids || []).map(id => ({ item_id: id, name: 'Unknown item', type: 'text' }))
+        setExistingItems(initialItems)
         // Pre-populate members with roles
         const membersList = s.members || s.annotators?.map(name => ({ username: name, role: 'annotator' })) || []
         const memberUsers = membersList.map((m) => {
@@ -82,6 +106,14 @@ export default function ConfigPage() {
           return { ...(found || { username: m.username, display_name: m.username }), role: m.role }
         })
         setSelectedAnnotators(memberUsers)
+        setSavedSnapshot({
+          name: s.name || '',
+          annotators: memberUsers.map(annotatorKey).sort(),
+          verifyMode: s.verification_mode || false,
+          verifiersPerItem: s.verifiers_per_item || 2,
+          taxonomy: JSON.stringify(s.taxonomy || []),
+          existingItemIds: initialItems.map((it) => it.item_id).sort(),
+        })
         setLoadingProject(false)
       } catch {
         navigate('/')
@@ -94,6 +126,22 @@ export default function ConfigPage() {
 
   // Derived unique item IDs for project creation
   const uploadedIds = useMemo(() => uploadedFiles.map((f) => f.item_id), [uploadedFiles])
+
+  // Dirty = session-config fields changed since last load/save (edit mode only)
+  const dirty = useMemo(() => {
+    if (!savedSnapshot) return false
+    return JSON.stringify(makeSnapshot()) !== JSON.stringify(savedSnapshot)
+  }, [savedSnapshot, projectName, selectedAnnotators, verifyMode, verifiersPerItem, taxonomy, existingItems])
+
+  // Unsaved-changes guard: covers browser-level unload (reload/close/tab-away)
+  // and the edit-mode "Back to projects" button. SPA navigation via Layout
+  // links is intentionally not guarded — the save bar is always one click away.
+  useEffect(() => {
+    if (!dirty) return
+    const handler = (e) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', handler)
+    return () => window.removeEventListener('beforeunload', handler)
+  }, [dirty])
   // In edit mode, merge existing items with newly uploaded ones
   const allItemIds = useMemo(() => {
     if (!isEditing) return uploadedIds
@@ -245,10 +293,18 @@ export default function ConfigPage() {
     return result
   }
 
-  const saveProject = async () => {
+  const validateProject = () => {
     const errs = {}
     if (!projectName.trim()) errs.name = t('config.errors.nameRequired')
     if (!selectedAnnotators.length) errs.annotators = t('config.errors.userRequired')
+    return errs
+  }
+
+  // One validation pass per render, shared by both save buttons
+  const projectErrors = validateProject()
+
+  const saveProject = async ({ navigateAfter = false } = {}) => {
+    const errs = validateProject()
     if (Object.keys(errs).length) { setErrors(errs); return }
     setErrors({})
 
@@ -260,10 +316,13 @@ export default function ConfigPage() {
       role: u.role || 'annotator',
     }))
     const finalItemIds = isEditing ? allItemIds : uploadedIds
+    // Create mode: after the first successful save, savedProjectId holds the
+    // server-assigned id, so repeated saves update instead of creating again.
+    const effectiveId = savedProjectId || (isEditing ? sessionId : undefined)
     const project = {
       // Only meaningful when editing: the backend uses it to decide
       // update-vs-create. For new projects it generates the integer ID.
-      ...(isEditing ? { id: sessionId } : {}),
+      ...(effectiveId ? { id: effectiveId } : {}),
       name: projectName.trim(),
       annotators: annotatorsWithRoles,
       verification_mode: verifyMode,
@@ -273,10 +332,18 @@ export default function ConfigPage() {
     }
     try {
       const result = await api.post('/api/sessions/save-full', { body: project })
+      if (result.id) setSavedProjectId(result.id)
+      setSavedSnapshot(makeSnapshot())
       // Use server-returned ID (integer), not the client-generated UUID
-      navigate(`/workspace/${result.id}`)
-    } catch (e) { alert(isEditing ? 'Failed to update project: ' : 'Failed to create project: ' + e.message) }
+      if (navigateAfter) navigate(`/workspace/${result.id}`)
+      else showToast(t('config.saveBar.savedToast'))
+    } catch (e) { showToast((isEditing ? 'Failed to update project: ' : 'Failed to create project: ') + e.message, 'error') }
     setSaving(false)
+  }
+
+  const handleLeave = () => {
+    if (dirty && !confirm(t('config.saveBar.leaveConfirm'))) return
+    navigate('/')
   }
 
   const summary = batchSummary(
@@ -293,7 +360,7 @@ export default function ConfigPage() {
       {isEditing && (
         <div className="flex items-center justify-between bg-indigo-50 border border-indigo-200 rounded-xl px-4 py-3">
           <p className="text-sm font-semibold text-indigo-800">✏️ {t('config.editing')}: {projectName || '(untitled)'}</p>
-          <button onClick={() => navigate('/')} className="text-xs text-indigo-600 hover:underline font-medium">{t('config.backToProjects')}</button>
+          <button onClick={handleLeave} className="text-xs text-indigo-600 hover:underline font-medium">{t('config.backToProjects')}</button>
         </div>
       )}
 
@@ -684,8 +751,8 @@ export default function ConfigPage() {
           <div className="flex justify-between items-center pt-2">
             <button onClick={() => setStep(2)} className="text-slate-500 text-sm font-medium hover:underline">{t('config.step3.back')}</button>
             <button
-              onClick={saveProject}
-              disabled={saving || !projectName.trim() || !selectedAnnotators.length}
+              onClick={() => saveProject({ navigateAfter: true })}
+              disabled={saving || Object.keys(projectErrors).length > 0}
               className="btn-primary !px-8 !py-3 !text-base"
             >
               {saving ? (isEditing ? t('config.step3.saving') : t('config.step3.creating')) : (isEditing ? t('config.step3.save') : t('config.step3.launch'))}
@@ -693,6 +760,29 @@ export default function ConfigPage() {
           </div>
         </div>
       )}
+
+      {/* ── Persistent save bar (steps 1 & 2) ── */}
+      {step !== 3 && (
+        <div className="flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3">
+          <p className="text-xs text-slate-500">
+            {isEditing
+              ? (dirty ? t('config.saveBar.unsaved') : t('config.saveBar.saved'))
+              : t('config.saveBar.newProjectHint')}
+          </p>
+          {/* title on the wrapper span: browsers suppress tooltips on disabled buttons */}
+          <span title={Object.values(projectErrors).join(' · ') || undefined}>
+            <button
+              onClick={() => saveProject({ navigateAfter: false })}
+              disabled={saving || Object.keys(projectErrors).length > 0}
+              className="btn-primary text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {saving ? t('config.step3.saving') : t('config.saveBar.save')}
+            </button>
+          </span>
+        </div>
+      )}
+
+      <Toast toast={toast} />
     </div>
   )
 }

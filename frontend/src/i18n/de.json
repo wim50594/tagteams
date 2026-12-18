@@ -109,6 +109,14 @@
       "creating": "Erstelle…",
       "saving": "Speichere…"
     },
+    "saveBar": {
+      "save": "💾 Speichern",
+      "unsaved": "Ungespeicherte Änderungen",
+      "saved": "Alle Änderungen gespeichert",
+      "newProjectHint": "Schließe alle Schritte ab, um das Projekt zu starten.",
+      "leaveConfirm": "Du hast ungespeicherte Änderungen. Trotzdem verlassen?",
+      "savedToast": "Änderungen gespeichert"
+    },
     "errors": {
       "nameRequired": "Projektname ist erforderlich",
       "userRequired": "Mindestens ein Benutzer ist erforderlich"
